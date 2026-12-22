@@ -1,6 +1,6 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile, setIcon } from "obsidian";
 import { AGES, Age, GENDERS, Gender, VARIANTS, avatarId, avatarUri, parseAvatarId } from "./avatars";
-import { Book, Character, REL_TYPES, STATUS, Store } from "./data";
+import { Book, BookInfo, Character, REL_TYPES, STATUS, Store } from "./data";
 import { BAD_NAME } from "./parse";
 
 /** Base form: subclasses fill `fields`, implement submit(); errors are shown and keep the modal open. */
@@ -41,17 +41,32 @@ const checkName = (n: string, what: string) => {
   if (BAD_NAME.test(n)) throw new Error(`${what}에 다음 문자는 쓸 수 없습니다: \\ / : * ? " < > | # ^ [ ]`);
 };
 
+const DATES = [["published", "출판일"], ["started", "독서 시작일"], ["finished", "완료일"]] as const;
+
+/** New book (no `book`) or edit the info of an existing one. */
 export class BookModal extends Form {
-  title = ""; author = ""; status = "reading";
-  constructor(app: App, private store: Store, private done: (f: TFile) => void) { super(app, "새 책 만들기"); }
+  title = "";
+  info: BookInfo;
+  constructor(app: App, private store: Store, private done: (f: TFile) => void, private book?: Book) {
+    super(app, book ? `책 정보: ${book.title}` : "새 책 만들기");
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    this.info = book
+      ? { author: book.author, status: STATUS[book.status] ? book.status : "reading", published: book.published, started: book.started, finished: book.finished }
+      : { author: "", status: "reading", published: "", started: today, finished: "" };
+  }
   fields(el: HTMLElement) {
-    this.text(el, "제목", "", v => (this.title = v.trim()));
-    this.text(el, "저자", "", v => (this.author = v.trim()));
-    this.select(el, "읽기 상태", STATUS, this.status, v => (this.status = v));
+    if (!this.book) this.text(el, "제목", "", v => (this.title = v.trim()));
+    this.text(el, "저자", this.info.author, v => (this.info.author = v.trim()));
+    this.select(el, "상태", STATUS, this.info.status, v => (this.info.status = v));
+    for (const [k, label] of DATES)
+      new Setting(el).setName(label).addText(t => { t.inputEl.type = "date"; t.setValue(this.info[k]).onChange(v => (this.info[k] = v)); });
   }
   async submit() {
+    const { started, finished } = this.info;
+    if (started && finished && finished < started) throw new Error("완료일이 독서 시작일보다 빠릅니다.");
+    if (this.book) { await this.store.setInfo(this.book, this.info); return; }
     checkName(this.title, "제목");
-    this.done(await this.store.createBook(this.title, this.author, this.status));
+    this.done(await this.store.createBook(this.title, this.info));
   }
 }
 
@@ -191,7 +206,7 @@ export class EventModal extends Form {
 
 export class QuoteModal extends Form {
   page = ""; speaker = ""; thought = "";
-  constructor(app: App, private store: Store, private book: Book, private chars: Character[], private quote = "") { super(app, "좋은 문장 저장"); }
+  constructor(app: App, private store: Store, private book: Book, private chars: Character[], private quote = "") { super(app, "명문장 저장"); }
   fields(el: HTMLElement) {
     this.text(el, "문장", this.quote, v => (this.quote = v), true);
     this.text(el, "페이지", "", v => (this.page = v.trim()));
@@ -220,6 +235,16 @@ export class ReviewModal extends Form {
     el.querySelector("textarea")?.addClass("inbooks-review-text");
   }
   async submit() { await this.store.saveReview(this.book, this.rating, this.review); }
+}
+
+/** One big text field: used for the book summary and the plot. */
+export class TextModal extends Form {
+  constructor(app: App, heading: string, private label: string, private value: string, private onSave: (v: string) => Promise<void>, private tall = false) { super(app, heading); }
+  fields(el: HTMLElement) {
+    this.text(el, this.label, this.value, v => (this.value = v), true);
+    if (this.tall) el.querySelector("textarea")?.addClass("inbooks-review-text");
+  }
+  async submit() { await this.onSave(this.value); }
 }
 
 export class ConfirmModal extends Modal {

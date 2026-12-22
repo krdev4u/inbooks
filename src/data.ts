@@ -1,7 +1,8 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from "obsidian";
 import { BookEvent, Parsed, Quote, formatEvent, formatQuote, pageNum, parseEvents, parseQuotes } from "./parse";
 
-export interface Book { file: TFile; folder: string; title: string; author: string; status: string; rating: number }
+export interface Book { file: TFile; folder: string; title: string; author: string; status: string; rating: number; summary: string; published: string; started: string; finished: string }
+export type BookInfo = Pick<Book, "author" | "status" | "published" | "started" | "finished">;
 export interface Relation { to: string; type: string; note?: string }
 export interface Character {
   file: TFile; name: string; aliases: string[]; avatar: string; gender: string; age: string;
@@ -22,10 +23,22 @@ export const REL_TYPES: Record<string, { label: string; color: string }> = {
   other: { label: "기타", color: "#7f8c8d" },
 };
 
-export const STATUS: Record<string, string> = { reading: "읽는 중", finished: "완독", dropped: "중단" };
+export const STATUS: Record<string, string> = { reading: "독서중", finished: "완독", dropped: "중단" };
 
 const str = (v: unknown) => (v == null ? "" : String(v));
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+/** YAML may hand back a Date; keep dates as YYYY-MM-DD strings. */
+const date = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : str(v));
+
+/** Writes book info; empty dates are removed rather than stored blank. */
+function setInfo(fm: any, info: BookInfo) {
+  fm.author = info.author;
+  fm.status = info.status;
+  if (info.status === "finished" && !info.finished) info = { ...info, finished: today() };
+  for (const k of ["published", "started", "finished"] as const) {
+    if (info[k]) fm[k] = info[k]; else delete fm[k];
+  }
+}
 
 export class Store {
   constructor(private app: App, private root: () => string) {}
@@ -38,7 +51,8 @@ export class Store {
       .map(f => {
         const fm = this.fm(f)!;
         const rating = Math.round(Number(fm.rating));
-        return { file: f, folder: f.parent?.path ?? "", title: str(fm.title) || f.basename, author: str(fm.author), status: str(fm.status), rating: rating >= 1 && rating <= 5 ? rating : 0 };
+        return { file: f, folder: f.parent?.path ?? "", title: str(fm.title) || f.basename, author: str(fm.author), status: str(fm.status), rating: rating >= 1 && rating <= 5 ? rating : 0, summary: str(fm.summary),
+          published: date(fm.published), started: date(fm.started), finished: date(fm.finished) };
       });
   }
 
@@ -77,6 +91,7 @@ export class Store {
 
   eventsPath = (b: Book) => `${b.folder}/events.md`;
   reviewPath = (b: Book) => `${b.folder}/review.md`;
+  plotPath = (b: Book) => `${b.folder}/plot.md`;
   layoutPath = (b: Book) => `${b.folder}/layout.json`;
   quotesPath = (b: Book) => `${b.folder}/quotes.md`;
 
@@ -94,6 +109,7 @@ export class Store {
   saveLayout(b: Book, pos: Layout) { return this.app.vault.adapter.write(this.layoutPath(b), JSON.stringify(pos, null, 1)); }
 
   review(b: Book) { return this.read(this.reviewPath(b)); }
+  plot(b: Book) { return this.read(this.plotPath(b)); }
   async events(b: Book): Promise<Parsed<BookEvent>> { return parseEvents(await this.read(this.eventsPath(b))); }
   async quotes(b: Book): Promise<Parsed<Quote>> { return parseQuotes(await this.read(this.quotesPath(b))); }
 
@@ -104,7 +120,20 @@ export class Store {
     else await this.app.vault.create(path, `${header}\n\n${block}\n`);
   }
   addEvent(b: Book, e: Parameters<typeof formatEvent>[0]) { return this.append(this.eventsPath(b), "# 사건", formatEvent(e)); }
-  addQuote(b: Book, q: Quote) { return this.append(this.quotesPath(b), "# 좋은 문장", formatQuote(q)); }
+  addQuote(b: Book, q: Quote) { return this.append(this.quotesPath(b), "# 명문장", formatQuote(q)); }
+
+  setSummary(b: Book, text: string) {
+    return this.app.fileManager.processFrontMatter(b.file, fm => { if (text.trim()) fm.summary = text.trim(); else delete fm.summary; });
+  }
+
+  setInfo(b: Book, info: BookInfo) { return this.app.fileManager.processFrontMatter(b.file, fm => setInfo(fm, info)); }
+
+  setStatus(b: Book, status: string) {
+    return this.app.fileManager.processFrontMatter(b.file, fm => {
+      fm.status = status;
+      if (status === "finished" && !fm.finished) fm.finished = today();
+    });
+  }
 
   /** 0 clears the rating. */
   setRating(b: Book, rating: number) {
@@ -114,13 +143,19 @@ export class Store {
   /** The review modal shows the whole current file, so replacing it loses nothing the user did not see. */
   async saveReview(b: Book, rating: number, text: string) {
     await this.setRating(b, rating);
-    const path = this.reviewPath(b), body = text.trim() ? text.trim() + "\n" : "";
+    await this.writeWhole(this.reviewPath(b), text);
+  }
+  savePlot(b: Book, text: string) { return this.writeWhole(this.plotPath(b), text); }
+
+  /** Replace a whole file; only used by modals that showed the whole current content first. */
+  private async writeWhole(path: string, text: string) {
+    const body = text.trim() ? text.trim() + "\n" : "";
     const f = this.app.vault.getAbstractFileByPath(path);
     if (f instanceof TFile) await this.app.vault.modify(f, body);
     else if (body) await this.app.vault.create(path, body);
   }
 
-  async createBook(title: string, author: string, status: string): Promise<TFile> {
+  async createBook(title: string, info: BookInfo): Promise<TFile> {
     const root = normalizePath(this.root() || "/");
     const folder = normalizePath(root === "/" ? title : `${root}/${title}`);
     if (this.app.vault.getAbstractFileByPath(folder)) throw new Error(`이미 있는 폴더입니다: ${folder}`);
@@ -129,10 +164,11 @@ export class Store {
     await this.app.vault.createFolder(`${folder}/characters`);
     const file = await this.app.vault.create(`${folder}/${title}.md`, "```inbooks\n```\n");
     await this.app.fileManager.processFrontMatter(file, fm => {
-      Object.assign(fm, { inbooks: "book", title, author, status, started: today() });
+      Object.assign(fm, { inbooks: "book", title });
+      setInfo(fm, info);
     });
     await this.app.vault.create(`${folder}/events.md`, "# 사건\n");
-    await this.app.vault.create(`${folder}/quotes.md`, "# 좋은 문장\n");
+    await this.app.vault.create(`${folder}/quotes.md`, "# 명문장\n");
     return file;
   }
 
