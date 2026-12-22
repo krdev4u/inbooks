@@ -4,6 +4,8 @@ Track characters, relationships, key events, and favorite quotes from the novels
 
 To start, run the command **InBooks: New book** or click the book icon in the ribbon, then fill in the dashboard tabs.
 
+![InBooks dashboard: summary, plot, and character relationship graph](docs/dashboard.png)
+
 > The interface follows Obsidian's language: Korean, or English for every other language (you can change it in the plugin settings). Section headings and relationship types saved in notes are always Korean. The plugin works offline and makes no network requests.
 
 ---
