@@ -1,17 +1,21 @@
 import { App, Editor, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { Dashboard } from "./dashboard";
 import { Book, Character, Store } from "./data";
-import { BookModal, BookSuggest, CharacterModal, EventModal, QuoteModal, RelationModal } from "./modals";
+import { BookModal, BookSuggest, CharacterModal, EventModal, QuoteModal, RelationModal, ReviewModal } from "./modals";
 
-interface Settings { rootFolder: string }
-const DEFAULTS: Settings = { rootFolder: "InBooks" };
+interface Settings {
+  rootFolder: string;
+  /** Graph node positions by character note path. */
+  positions: Record<string, { x: number; y: number }>;
+}
+const DEFAULTS: Settings = { rootFolder: "InBooks", positions: {} };
 
 export default class InBooksPlugin extends Plugin {
   settings: Settings = { ...DEFAULTS };
   store = new Store(this.app, () => this.settings.rootFolder);
 
   async onload() {
-    this.settings = { ...DEFAULTS, ...(await this.loadData()) };
+    this.settings = { ...DEFAULTS, positions: {}, ...(await this.loadData()) };
     this.addSettingTab(new InBooksSettings(this.app, this));
     this.registerMarkdownCodeBlockProcessor("inbooks", (_src, el, ctx) => ctx.addChild(new Dashboard(el, this, ctx.sourcePath)));
 
@@ -21,6 +25,7 @@ export default class InBooksPlugin extends Plugin {
     this.addCommand({ id: "add-character", name: "인물 추가", callback: () => this.withBook(b => this.addCharacter(b)) });
     this.addCommand({ id: "add-relation", name: "관계 추가", callback: () => this.withBook(b => this.addRelation(b)) });
     this.addCommand({ id: "add-event", name: "사건 추가", callback: () => this.withBook(b => this.addEvent(b)) });
+    this.addCommand({ id: "write-review", name: "서평 쓰기", callback: () => this.withBook(b => this.writeReview(b)) });
     this.addCommand({ id: "add-quote", name: "좋은 문장 저장", callback: () => this.withBook(b => this.addQuote(b)) });
     this.addCommand({
       id: "save-selection-quote", name: "선택한 텍스트를 문장으로 저장",
@@ -45,11 +50,13 @@ export default class InBooksPlugin extends Plugin {
   newBook() { new BookModal(this.app, this.store, f => this.app.workspace.getLeaf().openFile(f)).open(); }
   addCharacter(b: Book) { new CharacterModal(this.app, this.store, b).open(); }
   editCharacter(b: Book, c: Character) { new CharacterModal(this.app, this.store, b, c).open(); }
-  addRelation(b: Book) {
+  addRelation(b: Book, from?: Character, to?: Character) {
     const chars = this.store.characters(b);
     if (chars.length < 2) return new Notice("관계를 만들려면 인물이 2명 이상 필요합니다.");
-    new RelationModal(this.app, this.store, chars).open();
+    new RelationModal(this.app, this.store, chars, from, to).open();
   }
+  async writeReview(b: Book) { new ReviewModal(this.app, this.store, b, b.rating, await this.store.review(b)).open(); }
+  saveSettings() { return this.saveData(this.settings); }
   addEvent(b: Book) { new EventModal(this.app, this.store, b, this.store.characters(b)).open(); }
   addQuote(b: Book, text = "") { new QuoteModal(this.app, this.store, b, this.store.characters(b), text).open(); }
 }
@@ -63,7 +70,7 @@ class InBooksSettings extends PluginSettingTab {
       .setDesc("새 책을 만들 때 이 폴더 아래에 책 폴더가 생깁니다. 이미 만든 책은 옮겨지지 않습니다.")
       .addText(t => t.setPlaceholder("InBooks").setValue(this.plugin.settings.rootFolder).onChange(async v => {
         this.plugin.settings.rootFolder = v.trim();
-        await this.plugin.saveData(this.plugin.settings);
+        await this.plugin.saveSettings();
       }));
   }
 }

@@ -1,7 +1,7 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from "obsidian";
-import { BookEvent, Parsed, Quote, formatEvent, formatQuote, parseEvents, parseQuotes } from "./parse";
+import { BookEvent, Parsed, Quote, formatEvent, formatQuote, pageNum, parseEvents, parseQuotes } from "./parse";
 
-export interface Book { file: TFile; folder: string; title: string; author: string; status: string }
+export interface Book { file: TFile; folder: string; title: string; author: string; status: string; rating: number }
 export interface Relation { to: string; type: string; note?: string }
 export interface Character {
   file: TFile; name: string; aliases: string[]; avatar: string; gender: string; age: string;
@@ -35,7 +35,8 @@ export class Store {
       .filter(f => this.fm(f)?.inbooks === "book")
       .map(f => {
         const fm = this.fm(f)!;
-        return { file: f, folder: f.parent?.path ?? "", title: str(fm.title) || f.basename, author: str(fm.author), status: str(fm.status) };
+        const rating = Math.round(Number(fm.rating));
+        return { file: f, folder: f.parent?.path ?? "", title: str(fm.title) || f.basename, author: str(fm.author), status: str(fm.status), rating: rating >= 1 && rating <= 5 ? rating : 0 };
       });
   }
 
@@ -64,7 +65,7 @@ export class Store {
           relations: Array.isArray(fm.relations) ? fm.relations.filter((r: any) => r && r.to).map((r: any) => ({ to: str(r.to), type: str(r.type) || "other", note: str(r.note) })) : [],
         };
       })
-      .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+      .sort((a, b) => pageNum(a.firstPage) - pageNum(b.firstPage) || a.name.localeCompare(b.name, "ko")); // story order
   }
 
   /** Character file a relation/event link points at, resolved like Obsidian does. */
@@ -73,12 +74,14 @@ export class Store {
   }
 
   eventsPath = (b: Book) => `${b.folder}/events.md`;
+  reviewPath = (b: Book) => `${b.folder}/review.md`;
   quotesPath = (b: Book) => `${b.folder}/quotes.md`;
 
   private async read(path: string) {
     const f = this.app.vault.getAbstractFileByPath(path);
     return f instanceof TFile ? this.app.vault.cachedRead(f) : "";
   }
+  review(b: Book) { return this.read(this.reviewPath(b)); }
   async events(b: Book): Promise<Parsed<BookEvent>> { return parseEvents(await this.read(this.eventsPath(b))); }
   async quotes(b: Book): Promise<Parsed<Quote>> { return parseQuotes(await this.read(this.quotesPath(b))); }
 
@@ -90,6 +93,20 @@ export class Store {
   }
   addEvent(b: Book, e: Parameters<typeof formatEvent>[0]) { return this.append(this.eventsPath(b), "# 사건", formatEvent(e)); }
   addQuote(b: Book, q: Quote) { return this.append(this.quotesPath(b), "# 좋은 문장", formatQuote(q)); }
+
+  /** 0 clears the rating. */
+  setRating(b: Book, rating: number) {
+    return this.app.fileManager.processFrontMatter(b.file, fm => { if (rating) fm.rating = rating; else delete fm.rating; });
+  }
+
+  /** The review modal shows the whole current file, so replacing it loses nothing the user did not see. */
+  async saveReview(b: Book, rating: number, text: string) {
+    await this.setRating(b, rating);
+    const path = this.reviewPath(b), body = text.trim() ? text.trim() + "\n" : "";
+    const f = this.app.vault.getAbstractFileByPath(path);
+    if (f instanceof TFile) await this.app.vault.modify(f, body);
+    else if (body) await this.app.vault.create(path, body);
+  }
 
   async createBook(title: string, author: string, status: string): Promise<TFile> {
     const root = normalizePath(this.root() || "/");

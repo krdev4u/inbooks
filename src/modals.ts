@@ -1,4 +1,4 @@
-import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile } from "obsidian";
+import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile, setIcon } from "obsidian";
 import { AGES, Age, GENDERS, Gender, VARIANTS, avatarId, avatarUri, parseAvatarId } from "./avatars";
 import { Book, Character, REL_TYPES, STATUS, Store } from "./data";
 import { BAD_NAME } from "./parse";
@@ -14,8 +14,8 @@ abstract class Form extends Modal {
     this.contentEl.addClass("inbooks-form");
     this.fields(this.contentEl);
     new Setting(this.contentEl).addButton(b => b.setButtonText("저장").setCta().onClick(() => this.save()));
-    // Enter saves; inside a textarea Enter is a newline and Ctrl/Cmd+Enter saves.
-    this.scope.register([], "Enter", e => (e.target instanceof HTMLTextAreaElement ? true : (this.save(), false)));
+    // Enter saves; in a textarea (newline) or on a button (press it) Enter keeps its normal job, Ctrl/Cmd+Enter saves.
+    this.scope.register([], "Enter", e => (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLButtonElement ? true : (this.save(), false)));
     this.scope.register(["Mod"], "Enter", () => { this.save(); return false; });
     this.contentEl.querySelector<HTMLElement>("input, textarea, select")?.focus();
   }
@@ -111,14 +111,26 @@ export class CharacterModal extends Form {
   }
 }
 
+/** Five clickable stars; `pick(n)` gets 1–5. */
+export function stars(el: HTMLElement, value: number, pick: (n: number) => void) {
+  const row = el.createDiv({ cls: "inbooks-stars", attr: { role: "radiogroup", "aria-label": "별점" } });
+  for (let n = 1; n <= 5; n++) {
+    const b = row.createEl("button", { cls: "inbooks-star", attr: { role: "radio", "aria-checked": String(n === value), "aria-label": `별 ${n}개` } });
+    b.toggleClass("is-on", n <= value);
+    setIcon(b, "star");
+    b.onclick = () => pick(n);
+  }
+  return row;
+}
+
 const charOpts = (cs: Character[]) => Object.fromEntries(cs.map(c => [c.file.path, c.name]));
 
 export class RelationModal extends Form {
   from: string; to: string; type = "friend"; note = "";
-  constructor(app: App, private store: Store, private chars: Character[]) {
+  constructor(app: App, private store: Store, private chars: Character[], from?: Character, to?: Character) {
     super(app, "관계 추가");
-    this.from = chars[0]?.file.path ?? "";
-    this.to = chars[1]?.file.path ?? "";
+    this.from = (from ?? chars[0])?.file.path ?? "";
+    this.to = (to ?? chars.find(c => c.file.path !== this.from))?.file.path ?? "";
   }
   fields(el: HTMLElement) {
     this.select(el, "인물 A", charOpts(this.chars), this.from, v => (this.from = v));
@@ -175,6 +187,23 @@ export class QuoteModal extends Form {
     if (!this.page) throw new Error("페이지를 입력하세요.");
     await this.store.addQuote(this.book, { text: this.quote, page: this.page, speaker: this.speaker, thought: this.thought });
   }
+}
+
+export class ReviewModal extends Form {
+  constructor(app: App, private store: Store, private book: Book, private rating: number, private review: string) { super(app, `서평: ${book.title}`); }
+  fields(el: HTMLElement) {
+    el.createDiv({ cls: "inbooks-label", text: "별점" });
+    const wrap = el.createDiv("inbooks-review-stars");
+    const draw = () => {
+      wrap.empty();
+      stars(wrap, this.rating, n => { this.rating = n === this.rating ? 0 : n; draw(); });
+      wrap.createSpan({ cls: "inbooks-sub", text: this.rating ? `${this.rating} / 5` : "선택 안 함" });
+    };
+    draw();
+    this.text(el, "서평", this.review, v => (this.review = v), true);
+    el.querySelector("textarea")?.addClass("inbooks-review-text");
+  }
+  async submit() { await this.store.saveReview(this.book, this.rating, this.review); }
 }
 
 export class ConfirmModal extends Modal {
