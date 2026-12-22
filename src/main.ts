@@ -1,4 +1,4 @@
-import { App, Editor, Notice, Plugin, PluginSettingTab, Setting, TFolder, normalizePath } from "obsidian";
+import { App, Editor, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFolder, normalizePath } from "obsidian";
 import { Dashboard } from "./dashboard";
 import { Book, BookEvent, Character, Quote, Store } from "./data";
 import { BookModal, BookSuggest, CharacterModal, ConfirmModal, EventModal, QuoteModal, RelationModal, ReviewModal, TextModal } from "./modals";
@@ -42,6 +42,9 @@ export default class InBooksPlugin extends Plugin {
       id: "save-selection-quote", name: "선택한 텍스트를 명문장으로 저장",
       editorCallback: (ed: Editor) => this.withBook(b => this.addQuote(b, ed.getSelection())),
     });
+    // Book notes open with their properties folded (the dashboard shows and edits all of them); a click unfolds.
+    this.registerEvent(this.app.workspace.on("file-open", f => { if (f && this.store.bookOf(f)) this.foldProperties(); }));
+    this.app.workspace.onLayoutReady(() => { if (this.store.bookOf(this.app.workspace.getActiveFile())) this.foldProperties(); });
     // Also in the editor's context menu (long-press menu on mobile).
     this.registerEvent(this.app.workspace.on("editor-menu", (menu, ed) => {
       const text = ed.getSelection();
@@ -80,6 +83,15 @@ export default class InBooksPlugin extends Plugin {
   async addQuote(b: Book, text = "") { new QuoteModal(this.app, this.store, b, (await this.store.load(b)).chars.items, text).open(); }
   async editQuote(b: Book, q: Quote) { new QuoteModal(this.app, this.store, b, (await this.store.load(b)).chars.items, "", q).open(); }
   saveSettings() { return this.saveData(this.settings); }
+
+  // shortcut: no public API folds properties, so this clicks Obsidian's own fold heading; if that DOM changes, notes just open unfolded.
+  private foldProperties() {
+    window.setTimeout(() => {
+      // editing and reading mode each have their own properties box
+      this.app.workspace.getActiveViewOfType(MarkdownView)?.containerEl.querySelectorAll(".metadata-container:not(.is-collapsed)")
+        .forEach(box => box.querySelector<HTMLElement>(".metadata-properties-heading")?.click());
+    }, 100);
+  }
 
   /** Old folder-per-book → one note; opens the new note. */
   migrate(b: Book) {
