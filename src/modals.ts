@@ -8,6 +8,8 @@ export abstract class Form extends Modal {
   private initial = "";
   private closing = false; // saved, or the user chose to discard
   private saving = false;
+  /** Set for "add" forms: opens the next empty one, and shows the 저장 후 계속 추가 button. */
+  again?: () => void;
   constructor(app: App, private heading: string) { super(app); }
   abstract fields(el: HTMLElement): void;
   abstract submit(): Promise<void>;
@@ -16,7 +18,12 @@ export abstract class Form extends Modal {
     this.titleEl.setText(this.heading);
     this.contentEl.addClass("inbooks-form");
     this.fields(this.contentEl);
-    new Setting(this.contentEl).addButton(b => b.setButtonText("저장").setCta().onClick(() => this.save()));
+    const buttons = new Setting(this.contentEl);
+    if (this.again) {
+      buttons.addButton(b => b.setButtonText("저장 후 계속 추가").setTooltip("Ctrl/Cmd+Shift+Enter").onClick(() => this.save(true)));
+      this.scope.register(["Mod", "Shift"], "Enter", () => { this.save(true); return false; });
+    }
+    buttons.addButton(b => b.setButtonText("저장").setCta().onClick(() => this.save()));
     // Enter saves; in a textarea (newline) or on a button (press it) Enter keeps its normal job, Ctrl/Cmd+Enter saves.
     this.scope.register([], "Enter", e => (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLButtonElement ? true : (this.save(), false)));
     this.scope.register(["Mod"], "Enter", () => { this.save(); return false; });
@@ -35,10 +42,15 @@ export abstract class Form extends Modal {
   }
   onClose() { this.contentEl.empty(); }
 
-  private async save() {
+  private async save(more = false) {
     if (this.saving) return; // a second Enter must not save twice
     this.saving = true;
-    try { await this.submit(); this.closing = true; this.close(); }
+    try {
+      await this.submit();
+      this.closing = true;
+      this.close();
+      if (more) { new Notice("저장했습니다. 이어서 추가하세요."); this.again?.(); }
+    }
     catch (e) { new Notice(e instanceof Error ? e.message : String(e)); }
     finally { this.saving = false; }
   }
@@ -180,7 +192,9 @@ export class RelationModal extends Form {
   constructor(app: App, private store: Store, private book: Book, private chars: Character[], private rels: Relation[], from?: string, to?: string) {
     super(app, "관계 설정");
     this.from = from ?? chars[0]?.name ?? "";
-    this.to = to ?? chars.find(c => c.name !== this.from)?.name ?? "";
+    // default to someone not related yet, so adding a relation doesn't start by changing one
+    const others = chars.filter(c => c.name !== this.from).map(c => c.name);
+    this.to = to ?? others.find(n => !rels.some(r => (r.a === this.from && r.b === n) || (r.a === n && r.b === this.from))) ?? others[0] ?? "";
     // Opening on an existing pair edits that relation.
     const cur = (this.loaded = this.existing());
     if (cur) { this.type = cur.type; this.note = cur.note; }

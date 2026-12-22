@@ -36,6 +36,7 @@ const iconButton = (el: HTMLElement, icon: string, label: string, cls = "clickab
 /** Renders the ```inbooks``` block: the whole book dashboard. */
 export class Dashboard extends MarkdownRenderChild {
   private tab: Tab = "overview";
+  private keyOnly = false;
   private highlight: (ids: string[] | null) => void = () => {};
   private cy: cytoscape.Core | null = null;
   private ro: ResizeObserver | null = null;
@@ -166,6 +167,21 @@ export class Dashboard extends MarkdownRenderChild {
     return box;
   }
 
+  /** "핵심만" button for a list of events; hides rows in place, because a redraw would reset the graph. */
+  private keyToggle(parent: HTMLElement, list: HTMLElement, events: BookEvent[], changed = () => {}) {
+    const n = events.filter(e => e.key).length;
+    if (!n || n === events.length) return null; // nothing to filter
+    const b = parent.createEl("button", { cls: "inbooks-key-only", text: `★ 핵심만 ${n}`, attr: { "aria-label": "핵심 사건만 보기" } });
+    const apply = () => {
+      list.toggleClass("is-key-only", this.keyOnly);
+      b.toggleClass("is-active", this.keyOnly);
+      b.setAttribute("aria-pressed", String(this.keyOnly));
+    };
+    apply();
+    b.onclick = () => { this.keyOnly = !this.keyOnly; apply(); changed(); };
+    return b;
+  }
+
   // ── 요약 (overview): 요약 > 줄거리 > 관계도 > 사건 > 명문장 > 서평 ──
   private overview(panel: HTMLElement, data: BookData) {
     const { book, chars: { items: chars }, rels: { items: rels }, events: { items: events }, quotes: { items: quotes }, review, plot } = data;
@@ -185,6 +201,14 @@ export class Dashboard extends MarkdownRenderChild {
     const ev = this.section(panel, events.length ? `사건 ${events.length}` : "사건", events.length ? "events" : null);
     if (!events.length) ev.createEl("button", { cls: "inbooks-mini-empty", text: "＋ 사건 기록" }).onclick = () => p.addEvent(book);
     let active: HTMLElement | null = null;
+    const evHead = ev.firstElementChild as HTMLElement, all = evHead.lastElementChild; // [title, 핵심만, 전체 보기]
+    const toggle = this.keyToggle(evHead, ev, events, () => {
+      if (!this.keyOnly || !active || active.hasClass("is-key")) return;
+      active.removeClass("is-active"); // its row is hidden now, so drop its highlight too
+      active = null;
+      this.highlight(null);
+    });
+    if (toggle) evHead.insertBefore(toggle, all);
     for (const e of events) {
       // tapping an event highlights its people in the graph
       const people = peopleOf(e, chars);
@@ -460,7 +484,9 @@ export class Dashboard extends MarkdownRenderChild {
   private events(panel: HTMLElement, book: Book, chars: Character[], { items, skipped }: Parsed<BookEvent>) {
     this.skipped(panel, skipped, "사건");
     if (!items.length) return this.empty(panel, "flag", "아직 기록한 사건이 없습니다.", "첫 사건 기록", () => this.plugin.addEvent(book));
+    const filter = panel.createDiv("inbooks-filter");
     const list = panel.createEl("ol", "inbooks-timeline");
+    this.keyToggle(filter, list, items);
     for (const e of items) {
       const li = list.createEl("li", { cls: e.key ? "is-key" : "" });
       const head = li.createDiv("inbooks-event-head");

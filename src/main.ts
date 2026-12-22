@@ -1,7 +1,7 @@
 import { App, Editor, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFolder, normalizePath } from "obsidian";
 import { Dashboard } from "./dashboard";
 import { Book, BookEvent, Character, Quote, Store } from "./data";
-import { BookModal, BookSuggest, CharacterModal, ConfirmModal, EventModal, QuoteModal, RelationModal, ReviewModal, TextModal } from "./modals";
+import { BookModal, BookSuggest, CharacterModal, ConfirmModal, EventModal, Form, QuoteModal, RelationModal, ReviewModal, TextModal } from "./modals";
 
 interface Settings { rootFolder: string; /** avatar given to the last new character */ lastAvatar: string }
 const DEFAULTS: Settings = { rootFolder: "InBooks", lastAvatar: "" };
@@ -68,14 +68,19 @@ export default class InBooksPlugin extends Plugin {
 
   newBook(parent?: string) { new BookModal(this.app, this.store, f => this.app.workspace.getLeaf().openFile(f), undefined, parent).open(); }
   editBook(b: Book) { new BookModal(this.app, this.store, () => {}, b).open(); }
+  /** `next` opens a new form with fresh data, for 저장 후 계속 추가. */
+  private openAdd(form: Form, next: () => void) { form.again = next; form.open(); }
   addCharacter(b: Book) {
-    new CharacterModal(this.app, this.store, b, undefined, this.settings.lastAvatar, id => { this.settings.lastAvatar = id; void this.saveSettings(); }).open();
+    this.openAdd(new CharacterModal(this.app, this.store, b, undefined, this.settings.lastAvatar, id => { this.settings.lastAvatar = id; void this.saveSettings(); }),
+      () => this.addCharacter(b));
   }
   editCharacter(b: Book, c: Character) { new CharacterModal(this.app, this.store, b, c).open(); }
   async addRelation(b: Book, from?: string, to?: string) {
     const d = await this.store.load(b);
     if (d.chars.items.length < 2) return new Notice("관계를 만들려면 인물이 2명 이상 필요합니다.");
-    new RelationModal(this.app, this.store, b, d.chars.items, d.rels.items, from, to).open();
+    const form = new RelationModal(this.app, this.store, b, d.chars.items, d.rels.items, from, to);
+    if (to) form.open(); // one given pair (graph): nothing to continue with
+    else this.openAdd(form, () => this.addRelation(b, form.from)); // the next relation starts from the same person
   }
   writeSummary(b: Book) {
     new TextModal(this.app, `요약: ${b.title}`, "한두 줄로 이 책을 요약해 두세요.", b.summary, v => this.store.setSummary(b, v, b.summary)).open();
@@ -86,9 +91,9 @@ export default class InBooksPlugin extends Plugin {
     new TextModal(this.app, `줄거리: ${b.title}`, "줄거리 (마크다운)", plot, v => this.store.setPlot(b, v, plot), true).open();
   }
   async writeReview(b: Book) { const { review } = await this.store.load(b); new ReviewModal(this.app, this.store, b, b.rating, review).open(); }
-  async addEvent(b: Book) { new EventModal(this.app, this.store, b, (await this.store.load(b)).chars.items).open(); }
+  async addEvent(b: Book) { this.openAdd(new EventModal(this.app, this.store, b, (await this.store.load(b)).chars.items), () => this.addEvent(b)); }
   async editEvent(b: Book, e: BookEvent) { new EventModal(this.app, this.store, b, (await this.store.load(b)).chars.items, e).open(); }
-  async addQuote(b: Book, text = "") { new QuoteModal(this.app, this.store, b, (await this.store.load(b)).chars.items, text).open(); }
+  async addQuote(b: Book, text = "") { this.openAdd(new QuoteModal(this.app, this.store, b, (await this.store.load(b)).chars.items, text), () => this.addQuote(b)); }
   async editQuote(b: Book, q: Quote) { new QuoteModal(this.app, this.store, b, (await this.store.load(b)).chars.items, "", q).open(); }
   saveSettings() { return this.saveData(this.settings); }
 

@@ -22,7 +22,7 @@ export class Modal {
 export class FuzzySuggestModal extends Modal { setPlaceholder() {} }
 class Control {
   setValue() { return this; } onChange() { return this; } addOptions() { return this; }
-  setButtonText() { return this; } setCta() { return this; } setWarning() { return this; } onClick() { return this; }
+  setButtonText() { return this; } setTooltip() { return this; } setCta() { return this; } setWarning() { return this; } onClick() { return this; }
 }
 export class Setting {
   settingEl = anything;

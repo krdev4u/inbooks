@@ -74,6 +74,22 @@ async function main() {
   await first;
   assert.ok(f.closed && !stub.opened.length, "saved: closes without asking");
 
+  // 저장 후 계속 추가: the next form opens only after a successful save
+  let next = 0;
+  f = open(); f.again = () => next++;
+  f.submit = async () => { throw new Error("제목을 입력하세요."); };
+  await f.save(true);
+  assert.ok(!f.closed, "failed save keeps this form");
+  assert.equal(next, 0);
+  f.submit = async () => {};
+  await f.save(true);
+  assert.ok(f.closed);
+  assert.equal(next, 1);
+  f = open(); f.again = () => next++;
+  f.submit = async () => {};
+  await f.save();
+  assert.equal(next, 1, "plain save does not continue");
+
   // relation: choosing a pair loads its relation; leaving it clears what was loaded but not what was typed
   const people = ["가", "나", "다"].map(name => ({ name })) as any;
   const rel: any = new RelationModal(app, store, book, people, [{ raw: "", a: "나", b: "가", type: "enemy", note: "원수" }], "가", "다");
@@ -85,6 +101,9 @@ async function main() {
   assert.deepEqual([rel.type, rel.note], ["friend", ""]);
   rel.note = "직접 씀"; rel.from = "나"; rel.pairChanged();
   assert.equal(rel.note, "직접 씀");
+
+  const related: any = new RelationModal(app, store, book, people, [{ raw: "", a: "나", b: "가", type: "enemy", note: "" }], "가");
+  assert.deepEqual([related.to, related.type], ["다", "friend"], "adding starts with someone not related yet");
 
   // new character: a person by default, then the last group with the next face; editing keeps the avatar
   const look = (...a: any[]) => { const c = new (CharacterModal as any)(app, store, book, ...a); return [c.g, c.a, c.v]; };

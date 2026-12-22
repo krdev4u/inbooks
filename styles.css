@@ -205,6 +205,14 @@ button.inbooks-person { height: auto; border: none; box-shadow: none; cursor: po
 .inbooks-mini-people img { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--background-primary); margin-left: -6px; }
 .is-mobile .inbooks-dashboard .inbooks-mini-event { min-height: 44px; }
 
+/* 핵심 사건만 보기 */
+.inbooks-dashboard .inbooks-key-only { height: auto; padding: 2px 10px; border: 1px solid var(--ib-border); border-radius: 999px; box-shadow: none; background: none; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.inbooks-dashboard .inbooks-key-only.is-active { border-color: var(--interactive-accent); background: var(--interactive-accent); color: var(--text-on-accent); }
+.inbooks-mini-head .inbooks-key-only { margin-left: auto; margin-right: 12px; }
+.inbooks-filter:not(:empty) { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.inbooks-dashboard .is-key-only .inbooks-mini-event:not(.is-key), .inbooks-timeline.is-key-only li:not(.is-key) { display: none; }
+.is-mobile .inbooks-dashboard .inbooks-key-only { min-height: 36px; padding: 2px 14px; }
+
 /* overview sections */
 .inbooks-section { margin-top: 14px; border: 1px solid var(--ib-border); border-radius: var(--ib-radius); overflow: hidden; }
 .inbooks-section.inbooks-graph-section { padding-bottom: 10px; }
