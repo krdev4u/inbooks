@@ -1,6 +1,6 @@
 {
   "name": "inbooks",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "소설 등장인물·관계 그래프·사건·좋은 문장 기록 Obsidian 플러그인",
   "main": "main.js",
   "private": true,
