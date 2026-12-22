@@ -156,11 +156,22 @@ export class Store {
     return file;
   }
 
-  async addRelation(from: Character, to: Character, type: string, note: string) {
+  /** Relations between `a` and `b`, in either direction. */
+  between(a: Character, b: Character): { owner: Character; rel: Relation }[] {
+    const pick = (o: Character, other: Character) => o.relations.filter(r => this.resolve(r.to, o.file.path) === other.file).map(rel => ({ owner: o, rel }));
+    return [...pick(a, b), ...pick(b, a)];
+  }
+
+  /** One relation per pair: replaces any existing relation between `from` and `to` (either direction). */
+  async setRelation(from: Character, to: Character, type: string, note: string) {
+    const drop = (owner: Character, other: Character) => (list: unknown) =>
+      (Array.isArray(list) ? list : []).filter((r: any) => !(r && this.resolve(str(r.to), owner.file.path) === other.file));
+    if (to.relations.some(r => this.resolve(r.to, to.file.path) === from.file))
+      await this.app.fileManager.processFrontMatter(to.file, fm => { fm.relations = drop(to, from)(fm.relations); });
     await this.app.fileManager.processFrontMatter(from.file, fm => {
       const rel: Relation = { to: `[[${to.name}]]`, type };
       if (note) rel.note = note;
-      fm.relations = [...(Array.isArray(fm.relations) ? fm.relations : []), rel];
+      fm.relations = [...drop(from, to)(fm.relations), rel];
     });
   }
 

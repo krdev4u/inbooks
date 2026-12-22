@@ -127,22 +127,38 @@ const charOpts = (cs: Character[]) => Object.fromEntries(cs.map(c => [c.file.pat
 
 export class RelationModal extends Form {
   from: string; to: string; type = "friend"; note = "";
+  private hint!: HTMLElement;
   constructor(app: App, private store: Store, private chars: Character[], from?: Character, to?: Character) {
-    super(app, "관계 추가");
+    super(app, "관계 설정");
     this.from = (from ?? chars[0])?.file.path ?? "";
     this.to = (to ?? chars.find(c => c.file.path !== this.from))?.file.path ?? "";
+    // Opening on an existing pair edits that relation.
+    const cur = this.existing()[0]?.rel;
+    if (cur) { this.type = REL_TYPES[cur.type] ? cur.type : "other"; this.note = cur.note ?? ""; }
+  }
+  private pair() { return [this.from, this.to].map(p => this.chars.find(c => c.file.path === p)); }
+  private existing() {
+    const [a, b] = this.pair();
+    return a && b && a !== b ? this.store.between(a, b) : [];
+  }
+  private updateHint() {
+    const cur = this.existing();
+    const label = (r: { type: string; note?: string }) => `${(REL_TYPES[r.type] ?? REL_TYPES.other).label}${r.note ? ` · ${r.note}` : ""}`;
+    this.hint.setText(cur.length ? `이미 ‘${cur.map(x => label(x.rel)).join(", ")}’ 관계가 있습니다. 저장하면 이 관계로 바뀝니다 (두 인물 사이 관계는 1개).` : "");
   }
   fields(el: HTMLElement) {
-    this.select(el, "인물 A", charOpts(this.chars), this.from, v => (this.from = v));
-    this.select(el, "인물 B", charOpts(this.chars), this.to, v => (this.to = v));
+    this.select(el, "인물 A", charOpts(this.chars), this.from, v => { this.from = v; this.updateHint(); });
+    this.select(el, "인물 B", charOpts(this.chars), this.to, v => { this.to = v; this.updateHint(); });
+    this.hint = el.createDiv({ cls: "inbooks-hint-box", attr: { "aria-live": "polite" } });
     this.select(el, "관계", Object.fromEntries(Object.entries(REL_TYPES).map(([k, t]) => [k, t.label])), this.type, v => (this.type = v));
-    this.text(el, "설명", "", v => (this.note = v.trim()));
+    this.text(el, "설명", this.note, v => (this.note = v.trim()));
+    this.updateHint();
   }
   async submit() {
-    const a = this.chars.find(c => c.file.path === this.from), b = this.chars.find(c => c.file.path === this.to);
+    const [a, b] = this.pair();
     if (!a || !b) throw new Error("인물을 선택하세요.");
     if (a === b) throw new Error("서로 다른 두 인물을 선택하세요.");
-    await this.store.addRelation(a, b, this.type, this.note);
+    await this.store.setRelation(a, b, this.type, this.note);
   }
 }
 

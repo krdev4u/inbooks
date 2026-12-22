@@ -280,7 +280,7 @@ export class Dashboard extends MarkdownRenderChild {
     }
     const btns = info.createDiv("inbooks-info-actions");
     btns.createEl("button", { cls: "mod-warning", text: "관계 삭제" }).onclick = () => this.deleteRelation(owner, rel, other.name);
-    btns.createEl("button", { text: "관계 추가" }).onclick = () => this.plugin.addRelation(book, owner, other);
+    btns.createEl("button", { text: "관계 변경" }).onclick = () => this.plugin.addRelation(book, owner, other);
   }
 
   private showInfo(info: HTMLElement, book: Book, c: Character | undefined, chars: Character[]) {
