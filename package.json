@@ -1,0 +1,23 @@
+{
+  "name": "inbooks",
+  "version": "0.1.0",
+  "description": "소설 등장인물·관계 그래프·사건·좋은 문장 기록 Obsidian 플러그인",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "test": "esbuild test/parse.test.ts --bundle --platform=node --outfile=test/.out.js --log-level=warning && node test/.out.js"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "builtin-modules": "^3.3.0",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
+    "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "cytoscape": "^3.35.1"
+  }
+}

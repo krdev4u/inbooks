@@ -1,0 +1,151 @@
+import { App, TAbstractFile, TFile, TFolder, normalizePath } from "obsidian";
+import { BookEvent, Parsed, Quote, formatEvent, formatQuote, parseEvents, parseQuotes } from "./parse";
+
+export interface Book { file: TFile; folder: string; title: string; author: string; status: string }
+export interface Relation { to: string; type: string; note?: string }
+export interface Character {
+  file: TFile; name: string; aliases: string[]; avatar: string; gender: string; age: string;
+  summary: string; firstPage: string; relations: Relation[];
+}
+export type CharacterInput = Omit<Character, "file" | "relations">;
+
+export const REL_TYPES: Record<string, { label: string; color: string }> = {
+  family: { label: "가족", color: "#e67e22" },
+  lover: { label: "연인/배우자", color: "#e84393" },
+  friend: { label: "친구", color: "#27ae60" },
+  colleague: { label: "동료", color: "#2980b9" },
+  master: { label: "주종", color: "#8e44ad" },
+  rival: { label: "라이벌", color: "#d4ac0d" },
+  enemy: { label: "적대", color: "#c0392b" },
+  other: { label: "기타", color: "#7f8c8d" },
+};
+
+export const STATUS: Record<string, string> = { reading: "읽는 중", finished: "완독", dropped: "중단" };
+
+const str = (v: unknown) => (v == null ? "" : String(v));
+const today = () => new Date().toISOString().slice(0, 10);
+
+export class Store {
+  constructor(private app: App, private root: () => string) {}
+
+  private fm(f: TFile) { return this.app.metadataCache.getFileCache(f)?.frontmatter; }
+
+  books(): Book[] {
+    return this.app.vault.getMarkdownFiles()
+      .filter(f => this.fm(f)?.inbooks === "book")
+      .map(f => {
+        const fm = this.fm(f)!;
+        return { file: f, folder: f.parent?.path ?? "", title: str(fm.title) || f.basename, author: str(fm.author), status: str(fm.status) };
+      });
+  }
+
+  /** The book whose folder contains `file` (nearest ancestor wins). */
+  bookOf(file: TAbstractFile | null): Book | null {
+    if (!file) return null;
+    const books = this.books();
+    for (let dir: TFolder | null = file instanceof TFolder ? file : file.parent; dir; dir = dir.parent) {
+      const b = books.find(b => b.folder === dir!.path);
+      if (b) return b;
+    }
+    return null;
+  }
+
+  characters(book: Book): Character[] {
+    const prefix = `${book.folder}/characters/`;
+    return this.app.vault.getMarkdownFiles()
+      .filter(f => f.path.startsWith(prefix) && this.fm(f)?.inbooks === "character")
+      .map(f => {
+        const fm = this.fm(f)!;
+        return {
+          file: f, name: f.basename,
+          aliases: Array.isArray(fm.aliases) ? fm.aliases.map(str) : [],
+          avatar: str(fm.avatar), gender: str(fm.gender), age: str(fm.age),
+          summary: str(fm.summary), firstPage: str(fm.firstPage),
+          relations: Array.isArray(fm.relations) ? fm.relations.filter((r: any) => r && r.to).map((r: any) => ({ to: str(r.to), type: str(r.type) || "other", note: str(r.note) })) : [],
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  }
+
+  /** Character file a relation/event link points at, resolved like Obsidian does. */
+  resolve(link: string, from: string): TFile | null {
+    return this.app.metadataCache.getFirstLinkpathDest(link.replace(/^\[\[|\]\]$/g, "").split("|")[0], from);
+  }
+
+  eventsPath = (b: Book) => `${b.folder}/events.md`;
+  quotesPath = (b: Book) => `${b.folder}/quotes.md`;
+
+  private async read(path: string) {
+    const f = this.app.vault.getAbstractFileByPath(path);
+    return f instanceof TFile ? this.app.vault.cachedRead(f) : "";
+  }
+  async events(b: Book): Promise<Parsed<BookEvent>> { return parseEvents(await this.read(this.eventsPath(b))); }
+  async quotes(b: Book): Promise<Parsed<Quote>> { return parseQuotes(await this.read(this.quotesPath(b))); }
+
+  /** Append-only, so hand-written content in the file is never rewritten. */
+  private async append(path: string, header: string, block: string) {
+    const f = this.app.vault.getAbstractFileByPath(path);
+    if (f instanceof TFile) await this.app.vault.process(f, s => `${s.replace(/\s*$/, "")}\n\n${block}\n`);
+    else await this.app.vault.create(path, `${header}\n\n${block}\n`);
+  }
+  addEvent(b: Book, e: Parameters<typeof formatEvent>[0]) { return this.append(this.eventsPath(b), "# 사건", formatEvent(e)); }
+  addQuote(b: Book, q: Quote) { return this.append(this.quotesPath(b), "# 좋은 문장", formatQuote(q)); }
+
+  async createBook(title: string, author: string, status: string): Promise<TFile> {
+    const root = normalizePath(this.root() || "/");
+    const folder = normalizePath(root === "/" ? title : `${root}/${title}`);
+    if (this.app.vault.getAbstractFileByPath(folder)) throw new Error(`이미 있는 폴더입니다: ${folder}`);
+    if (root !== "/" && !this.app.vault.getAbstractFileByPath(root)) await this.app.vault.createFolder(root);
+    await this.app.vault.createFolder(folder);
+    await this.app.vault.createFolder(`${folder}/characters`);
+    const file = await this.app.vault.create(`${folder}/${title}.md`, "```inbooks\n```\n");
+    await this.app.fileManager.processFrontMatter(file, fm => {
+      Object.assign(fm, { inbooks: "book", title, author, status, started: today() });
+    });
+    await this.app.vault.create(`${folder}/events.md`, "# 사건\n");
+    await this.app.vault.create(`${folder}/quotes.md`, "# 좋은 문장\n");
+    return file;
+  }
+
+  async saveCharacter(b: Book, c: CharacterInput, existing?: Character): Promise<TFile> {
+    const path = `${b.folder}/characters/${c.name}.md`;
+    const clash = this.app.vault.getAbstractFileByPath(path);
+    if (clash && clash !== existing?.file) throw new Error(`이미 있는 인물입니다: ${c.name}`);
+    let file = existing?.file;
+    if (!file) file = await this.app.vault.create(path, "");
+    else if (file.path !== path) await this.app.fileManager.renameFile(file, path); // also updates [[links]]
+    await this.app.fileManager.processFrontMatter(file, fm => {
+      fm.inbooks = "character";
+      fm.aliases = c.aliases;
+      fm.avatar = c.avatar;
+      fm.gender = c.gender;
+      fm.age = c.age;
+      fm.summary = c.summary;
+      fm.firstPage = c.firstPage;
+      fm.relations ??= [];
+    });
+    return file;
+  }
+
+  async addRelation(from: Character, to: Character, type: string, note: string) {
+    await this.app.fileManager.processFrontMatter(from.file, fm => {
+      const rel: Relation = { to: `[[${to.name}]]`, type };
+      if (note) rel.note = note;
+      fm.relations = [...(Array.isArray(fm.relations) ? fm.relations : []), rel];
+    });
+  }
+
+  /** Relations in other characters that point at `c`. */
+  incoming(b: Book, c: Character) {
+    return this.characters(b).filter(o => o.file !== c.file && o.relations.some(r => this.resolve(r.to, o.file.path) === c.file));
+  }
+
+  async deleteCharacter(b: Book, c: Character) {
+    for (const o of this.incoming(b, c)) {
+      await this.app.fileManager.processFrontMatter(o.file, fm => {
+        fm.relations = (fm.relations ?? []).filter((r: any) => this.resolve(str(r?.to), o.file.path) !== c.file);
+      });
+    }
+    await this.app.fileManager.trashFile(c.file);
+  }
+}

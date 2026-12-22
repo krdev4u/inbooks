@@ -1,0 +1,33 @@
+.inbooks-dashboard { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 12px; }
+.inbooks-actions, .inbooks-tabs, .inbooks-toggles, .inbooks-chips, .inbooks-card-actions, .inbooks-avatars { display: flex; flex-wrap: wrap; gap: 6px; }
+.inbooks-tabs { margin: 10px 0; border-bottom: 1px solid var(--background-modifier-border); padding-bottom: 6px; }
+.inbooks-tabs button.is-active, .inbooks-toggles button.is-active, .inbooks-chip.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
+.inbooks-graph { height: 480px; width: 100%; background: var(--background-primary-alt); border-radius: 6px; }
+.inbooks-hint, .inbooks-muted { color: var(--text-muted); font-size: var(--font-smaller); }
+.inbooks-empty { color: var(--text-muted); padding: 24px; text-align: center; }
+.inbooks-warn { color: var(--text-warning); font-size: var(--font-smaller); margin-bottom: 8px; }
+.inbooks-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.inbooks-card { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--background-modifier-border); border-radius: 8px; }
+.inbooks-card > img { width: 56px; height: 56px; border-radius: 50%; flex: none; }
+.inbooks-card-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.inbooks-name { font-weight: 600; }
+.inbooks-card-actions { margin-top: 4px; }
+.inbooks-timeline { list-style: none; padding: 0; margin: 0; }
+.inbooks-timeline li { display: flex; gap: 12px; padding: 8px 0; border-left: 2px solid var(--background-modifier-border); padding-left: 12px; }
+.inbooks-timeline li.is-key { border-left-color: var(--interactive-accent); }
+.inbooks-loc { flex: none; min-width: 56px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.inbooks-event-title { font-weight: 600; }
+.inbooks-event-body p { margin: 2px 0; }
+.inbooks-avatars img { width: 24px; height: 24px; border-radius: 50%; }
+.inbooks-quote { padding: 8px 0; border-bottom: 1px solid var(--background-modifier-border); }
+.inbooks-quote blockquote { margin: 0 0 4px; white-space: pre-wrap; }
+.inbooks-thought { margin-top: 4px; font-style: italic; }
+.inbooks-form .inbooks-label { margin: 12px 0 6px; font-weight: 600; }
+.inbooks-form .inbooks-wide textarea { width: 100%; min-height: 80px; }
+.inbooks-form .inbooks-wide { flex-direction: column; align-items: stretch; }
+.inbooks-gallery { display: flex; gap: 10px; margin: 8px 0; }
+.inbooks-avatar-pick { width: 72px; height: 72px; padding: 4px; border-radius: 50%; border: 3px solid transparent; }
+.inbooks-avatar-pick.is-active { border-color: var(--interactive-accent); }
+.inbooks-avatar-pick img { width: 100%; height: 100%; }
+.inbooks-chip { display: inline-flex; align-items: center; gap: 4px; }
+.inbooks-chip img { width: 20px; height: 20px; border-radius: 50%; }
