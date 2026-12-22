@@ -1,7 +1,7 @@
 {
   "id": "inbooks",
   "name": "InBooks",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "minAppVersion": "1.5.0",
   "description": "소설의 등장인물·관계 그래프·주요 사건·좋은 문장을 기록합니다.",
   "author": "InBooks",
