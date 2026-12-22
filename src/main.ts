@@ -1,4 +1,4 @@
-import { App, Editor, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
+import { App, Editor, Notice, Plugin, PluginSettingTab, Setting, TFolder } from "obsidian";
 import { Dashboard } from "./dashboard";
 import { Book, Character, Store } from "./data";
 import { BookModal, BookSuggest, CharacterModal, EventModal, QuoteModal, RelationModal, ReviewModal, TextModal } from "./modals";
@@ -18,6 +18,14 @@ export default class InBooksPlugin extends Plugin {
 
     this.addRibbonIcon("book-open", "InBooks: 새 책 만들기", () => this.newBook());
     this.addCommand({ id: "new-book", name: "새 책 만들기", callback: () => this.newBook() });
+    // Right-click a folder in the file explorer → new book in that folder.
+    // On a book folder (or inside one) the new book goes next to that book, never inside it.
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+      if (!(file instanceof TFolder)) return;
+      const book = this.store.bookOf(file);
+      const parent = book ? this.app.vault.getAbstractFileByPath(book.folder)?.parent?.path ?? "/" : file.path;
+      menu.addItem(i => i.setTitle("InBooks: 새 책 만들기").setIcon("book-plus").onClick(() => this.newBook(parent || "/")));
+    }));
     this.addCommand({ id: "edit-book", name: "책 정보 편집 (저자·상태·날짜)", callback: () => this.withBook(b => this.editBook(b)) });
     this.addCommand({ id: "open-book", name: "책 대시보드 열기", callback: () => this.withBook(b => this.app.workspace.getLeaf().openFile(b.file)) });
     this.addCommand({ id: "add-character", name: "인물 추가", callback: () => this.withBook(b => this.addCharacter(b)) });
@@ -47,7 +55,7 @@ export default class InBooksPlugin extends Plugin {
     new BookSuggest(this.app, books, fn).open();
   }
 
-  newBook() { new BookModal(this.app, this.store, f => this.app.workspace.getLeaf().openFile(f)).open(); }
+  newBook(parent?: string) { new BookModal(this.app, this.store, f => this.app.workspace.getLeaf().openFile(f), undefined, parent).open(); }
   editBook(b: Book) { new BookModal(this.app, this.store, () => {}, b).open(); }
   addCharacter(b: Book) { new CharacterModal(this.app, this.store, b).open(); }
   editCharacter(b: Book, c: Character) { new CharacterModal(this.app, this.store, b, c).open(); }

@@ -47,8 +47,8 @@ const DATES = [["published", "출판일"], ["started", "독서 시작일"], ["fi
 export class BookModal extends Form {
   title = "";
   info: BookInfo;
-  constructor(app: App, private store: Store, private done: (f: TFile) => void, private book?: Book) {
-    super(app, book ? `책 정보: ${book.title}` : "새 책 만들기");
+  constructor(app: App, private store: Store, private done: (f: TFile) => void, private book?: Book, private parent?: string) {
+    super(app, book ? `책 정보: ${book.title}` : parent ? `새 책 만들기 — ${parent === "/" ? "볼트 최상위" : parent}` : "새 책 만들기");
     const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     this.info = book
       ? { author: book.author, status: STATUS[book.status] ? book.status : "reading", published: book.published, started: book.started, finished: book.finished }
@@ -66,7 +66,7 @@ export class BookModal extends Form {
     if (started && finished && finished < started) throw new Error("완료일이 독서 시작일보다 빠릅니다.");
     if (this.book) { await this.store.setInfo(this.book, this.info); return; }
     checkName(this.title, "제목");
-    this.done(await this.store.createBook(this.title, this.info));
+    this.done(await this.store.createBook(this.title, this.info, this.parent));
   }
 }
 

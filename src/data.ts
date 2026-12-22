@@ -155,8 +155,9 @@ export class Store {
     else if (body) await this.app.vault.create(path, body);
   }
 
-  async createBook(title: string, info: BookInfo): Promise<TFile> {
-    const root = normalizePath(this.root() || "/");
+  /** `parent` = folder to create the book in; defaults to the root folder setting. */
+  async createBook(title: string, info: BookInfo, parent?: string): Promise<TFile> {
+    const root = normalizePath(parent ?? (this.root() || "/"));
     const folder = normalizePath(root === "/" ? title : `${root}/${title}`);
     if (this.app.vault.getAbstractFileByPath(folder)) throw new Error(`이미 있는 폴더입니다: ${folder}`);
     if (root !== "/" && !this.app.vault.getAbstractFileByPath(root)) await this.app.vault.createFolder(root);
