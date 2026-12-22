@@ -32,12 +32,12 @@ assert.deepEqual(q.items, [
   { text: "둘째 문장", page: "312", speaker: "라스콜니코프", thought: "공감" },
 ]);
 
-// 45 distinct avatars, ids round-trip, bad ids fall back
+// every avatar distinct, ids round-trip, bad ids fall back
 const svgs = new Set<string>();
 for (const [g] of GENDERS) for (const [a] of AGES) for (let v = 0; v < VARIANTS; v++) {
   assert.deepEqual(parseAvatarId(avatarId(g, a, v)), { g, a, v });
   svgs.add(avatarSvg(avatarId(g, a, v)));
 }
-assert.equal(svgs.size, 45);
+assert.equal(svgs.size, GENDERS.length * AGES.length * VARIANTS);
 assert.deepEqual(parseAvatarId("nope"), { g: "other", a: "young", v: 0 });
 console.log("ok");

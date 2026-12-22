@@ -127,8 +127,8 @@ a.inbooks-name:hover { color: var(--text-accent); }
 .inbooks-toggles { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .inbooks-toggles button { padding: 4px 12px; height: auto; border-radius: 999px; font-size: var(--font-ui-small); }
 .inbooks-toggles button.is-active, .inbooks-chip.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
-.inbooks-gallery { display: flex; gap: 12px; margin: 10px 0 4px; }
-.inbooks-avatar-pick { width: 76px; height: 76px; padding: 3px; border-radius: 50%; border: 3px solid transparent; background: none; box-shadow: none; }
+.inbooks-gallery { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.inbooks-avatar-pick { width: 72px; height: 72px; padding: 3px; border-radius: 50%; border: 3px solid transparent; background: none; box-shadow: none; }
 .inbooks-avatar-pick:hover { border-color: var(--background-modifier-border-hover); }
 .inbooks-avatar-pick.is-active { border-color: var(--interactive-accent); }
 .inbooks-avatar-pick img { width: 100%; height: 100%; border-radius: 50%; }
@@ -152,7 +152,7 @@ a.inbooks-name:hover { color: var(--text-accent); }
 .is-mobile .inbooks-card-body { padding-right: 84px; }
 .is-mobile .inbooks-card-actions .clickable-icon { min-width: 40px; min-height: 40px; }
 .is-mobile .inbooks-gallery { justify-content: center; }
-.is-mobile .inbooks-avatar-pick { width: 84px; height: 84px; }
+.is-mobile .inbooks-avatar-pick { width: 88px; height: 88px; }
 .is-mobile .inbooks-toggles button, .is-mobile .inbooks-chip { min-height: 40px; padding: 0 14px; }
 .is-mobile .inbooks-form .setting-item { flex-direction: column; align-items: stretch; gap: 6px; }
 .is-mobile .inbooks-form .setting-item-control input[type="text"], .is-mobile .inbooks-form .setting-item-control select { width: 100%; }
