@@ -1,5 +1,13 @@
 # InBooks
 
+Track characters, relationships, key events, and favorite quotes from the novels you read. Each book is one plain Markdown note with a dashboard: summary, plot, relationship graph, event timeline, quotes, and review.
+
+To start, run the command **InBooks: 새 책 만들기** (new book) or click the book icon in the ribbon, then fill in the dashboard tabs.
+
+> The plugin's interface is in Korean only. It works offline and makes no network requests.
+
+---
+
 소설을 읽으며 **등장인물 · 관계도 · 요약 · 줄거리 · 주요 사건 · 명문장 · 서평**을 기록하는 Obsidian 플러그인입니다.
 몇 달 뒤 다시 열어도 줄거리를 금방 떠올릴 수 있게 돕습니다. 모든 데이터는 일반 마크다운 파일이라 플러그인 없이도 읽을 수 있습니다.
 

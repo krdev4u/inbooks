@@ -2,8 +2,8 @@
   "id": "inbooks",
   "name": "InBooks",
   "version": "0.9.1",
-  "minAppVersion": "1.5.0",
-  "description": "소설의 등장인물·관계 그래프·주요 사건·좋은 문장을 기록합니다.",
+  "minAppVersion": "1.6.6",
+  "description": "Track characters, relationships, key events, and favorite quotes from the novels you read.",
   "author": "InBooks",
   "isDesktopOnly": false
 }
