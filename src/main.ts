@@ -1,4 +1,4 @@
-import { App, Editor, Notice, Plugin, PluginSettingTab, Setting, TFolder } from "obsidian";
+import { App, Editor, Notice, Plugin, PluginSettingTab, Setting, TFolder, normalizePath } from "obsidian";
 import { Dashboard } from "./dashboard";
 import { Book, Character, Store } from "./data";
 import { BookModal, BookSuggest, CharacterModal, EventModal, QuoteModal, RelationModal, ReviewModal, TextModal } from "./modals";
@@ -18,10 +18,12 @@ export default class InBooksPlugin extends Plugin {
 
     this.addRibbonIcon("book-open", "InBooks: 새 책 만들기", () => this.newBook());
     this.addCommand({ id: "new-book", name: "새 책 만들기", callback: () => this.newBook() });
-    // Right-click a folder in the file explorer → new book in that folder.
+    // Right-click a folder inside the root folder (InBooks) → new book in that folder.
     // On a book folder (or inside one) the new book goes next to that book, never inside it.
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
       if (!(file instanceof TFolder)) return;
+      const root = normalizePath(this.settings.rootFolder || "/");
+      if (root !== "/" && file.path !== root && !file.path.startsWith(root + "/")) return; // only inside the InBooks folder
       const book = this.store.bookOf(file);
       const parent = book ? this.app.vault.getAbstractFileByPath(book.folder)?.parent?.path ?? "/" : file.path;
       menu.addItem(i => i.setTitle("InBooks: 새 책 만들기").setIcon("book-plus").onClick(() => this.newBook(parent || "/")));
