@@ -1,7 +1,7 @@
 {
   "id": "inbooks",
   "name": "InBooks",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "minAppVersion": "1.6.6",
   "description": "Track characters, relationships, key events, and favorite quotes from the novels you read.",
   "author": "InBooks",
