@@ -1,7 +1,7 @@
 import cytoscape from "cytoscape";
 import { MarkdownRenderChild, MarkdownRenderer, Platform, TAbstractFile, debounce, setIcon } from "obsidian";
 import { avatarUri } from "./avatars";
-import { Book, Character, REL_TYPES, STATUS } from "./data";
+import { Book, Character, Layout, REL_TYPES, Relation, STATUS } from "./data";
 import type InBooksPlugin from "./main";
 import { ConfirmModal, stars } from "./modals";
 import { BookEvent, Parsed, Quote } from "./parse";
@@ -17,6 +17,8 @@ function cssColor(name: string): string {
   probe.remove();
   return c;
 }
+
+const relLabel = (r: Relation) => `${(REL_TYPES[r.type] ?? REL_TYPES.other).label}${r.note ? ` · ${r.note}` : ""}`;
 
 const iconButton = (el: HTMLElement, icon: string, label: string, cls = "clickable-icon") => {
   const b = el.createEl("button", { cls, attr: { "aria-label": label } });
@@ -55,7 +57,7 @@ export class Dashboard extends MarkdownRenderChild {
     const gen = ++this.gen;
     const book = this.book();
     const store = this.plugin.store;
-    const data = book && await Promise.all([store.events(book), store.quotes(book), store.review(book)]);
+    const data = book && await Promise.all([store.events(book), store.quotes(book), store.review(book), store.layout(book)]);
     if (gen !== this.gen) return; // a newer render started meanwhile
     // Build off-DOM, then swap in one go so re-renders don't flicker.
     const el = createDiv();
@@ -70,7 +72,7 @@ export class Dashboard extends MarkdownRenderChild {
   }
   private afterAttach: (() => void) | null = null;
 
-  private dashboard(el: HTMLElement, book: Book, chars: Character[], events: Parsed<BookEvent>, quotes: Parsed<Quote>, review: string) {
+  private dashboard(el: HTMLElement, book: Book, chars: Character[], events: Parsed<BookEvent>, quotes: Parsed<Quote>, review: string, layout: Layout) {
     // header: title, author, status, rating
     const head = el.createDiv("inbooks-header");
     const info = head.createDiv("inbooks-book");
@@ -107,7 +109,7 @@ export class Dashboard extends MarkdownRenderChild {
     if (this.tab === "review") act("pencil", review.trim() || book.rating ? "서평 편집" : "서평 쓰기", () => p.writeReview(book));
 
     const panel = el.createDiv("inbooks-panel");
-    if (this.tab === "graph") this.graph(panel, book, chars, relCount);
+    if (this.tab === "graph") this.graph(panel, book, chars, relCount, layout);
     else if (this.tab === "characters") this.characters(panel, book, chars);
     else if (this.tab === "events") this.events(panel, book, chars, events);
     else if (this.tab === "quotes") this.quotes(panel, book, quotes);
@@ -122,17 +124,21 @@ export class Dashboard extends MarkdownRenderChild {
   }
 
   // ── 관계도 ─────────────────────────────────────────────
-  private graph(panel: HTMLElement, book: Book, chars: Character[], relCount: number) {
+  private graph(panel: HTMLElement, book: Book, chars: Character[], relCount: number, saved: Layout) {
     if (!chars.length) return this.empty(panel, "users", "인물을 추가하면 관계도가 그려집니다.", "첫 인물 추가", () => this.plugin.addCharacter(book));
     const store = this.plugin.store;
     const edges: cytoscape.ElementDefinition[] = [];
+    const rels = new Map<string, { owner: Character; rel: Relation; other: Character }>();
     const used = new Set<string>();
     for (const c of chars) c.relations.forEach((r, i) => {
       const target = store.resolve(r.to, c.file.path);
-      if (!target || !chars.some(o => o.file === target)) return;
+      const other = chars.find(o => o.file === target);
+      if (!other) return;
       const type = REL_TYPES[r.type] ? r.type : "other";
+      const id = `${c.file.path}#${i}`;
       used.add(type);
-      edges.push({ data: { id: `${c.file.path}#${i}`, source: c.file.path, target: target.path, label: r.note ? `${REL_TYPES[type].label} · ${r.note}` : REL_TYPES[type].label, color: REL_TYPES[type].color } });
+      rels.set(id, { owner: c, rel: r, other });
+      edges.push({ data: { id, source: c.file.path, target: other.file.path, label: relLabel(r), color: REL_TYPES[type].color } });
     });
 
     const wrap = panel.createDiv("inbooks-graph-wrap");
@@ -140,7 +146,7 @@ export class Dashboard extends MarkdownRenderChild {
     const tools = wrap.createDiv("inbooks-graph-tools");
     const linkBtn = iconButton(tools, "link", "인물 연결: 두 인물을 차례로 누르세요");
     const fitBtn = iconButton(tools, "maximize", "전체 보기");
-    const relayoutBtn = iconButton(tools, "shuffle", "배치 다시 하기");
+    const relayoutBtn = iconButton(tools, "layout-grid", "기본 배치로 되돌리기");
     if (used.size) {
       const legend = wrap.createDiv("inbooks-legend");
       for (const t of used) {
@@ -149,21 +155,19 @@ export class Dashboard extends MarkdownRenderChild {
         item.createSpan({ text: REL_TYPES[t].label });
       }
     }
-    panel.createDiv({ cls: "inbooks-hint", text: Platform.isMobile
-      ? "끌어서 이동 · 두 손가락으로 확대 · 인물을 탭하면 정보"
-      : "드래그로 이동 · 휠로 확대 · 클릭하면 정보 · 더블클릭하면 노트 열기" });
     const status = wrap.createDiv({ cls: "inbooks-graph-status", attr: { "aria-live": "polite" } });
+    panel.createDiv({ cls: "inbooks-hint", text: Platform.isMobile
+      ? "끌어서 이동 · 두 손가락으로 확대 · 인물이나 관계선을 탭하면 정보"
+      : "드래그로 이동 · 휠로 확대 · 인물이나 관계선을 클릭하면 정보 · 더블클릭하면 노트 열기" });
     const info = panel.createDiv("inbooks-info");
-
-    const saved = this.plugin.settings.positions;
-    const c = { text: cssColor("--text-normal"), muted: cssColor("--text-muted"), bg: cssColor("--background-primary"), accent: cssColor("--interactive-accent") };
+    const c = { text: cssColor("--text-normal"), bg: cssColor("--background-primary"), accent: cssColor("--interactive-accent") };
 
     // Created once the box is in the DOM with a real size (code blocks render detached).
     this.afterAttach = () => {
       const cy = (this.cy = cytoscape({
         container: box,
         elements: [
-          ...chars.map(ch => ({ data: { id: ch.file.path, label: ch.name, img: avatarUri(ch.avatar) }, position: saved[ch.file.path] && { ...saved[ch.file.path] } })),
+          ...chars.map(ch => ({ data: { id: ch.file.path, label: ch.name, img: avatarUri(ch.avatar) }, position: saved[ch.name] && { ...saved[ch.name] } })),
           ...edges,
         ],
         style: [
@@ -177,9 +181,10 @@ export class Dashboard extends MarkdownRenderChild {
           { selector: "node:selected", style: { "underlay-padding": 5, "underlay-opacity": 0.5 } as cytoscape.Css.Node },
           { selector: "edge", style: {
             width: 2.5, "line-color": "data(color)", "curve-style": "bezier", "control-point-step-size": 48,
-            label: "data(label)", "font-size": 10, "font-weight": 600, color: "data(color)",
+            label: "data(label)", "font-size": 10, "font-weight": 600, color: "data(color)", "text-events": "yes",
             "text-background-color": c.bg, "text-background-opacity": 1, "text-background-padding": "3px", "text-background-shape": "roundrectangle",
           } },
+          { selector: "edge:selected", style: { width: 5 } },
           { selector: ".faded", style: { opacity: 0.15 } },
           { selector: ".source", style: { "underlay-padding": 6, "underlay-opacity": 0.8 } as cytoscape.Css.Node },
         ],
@@ -188,25 +193,38 @@ export class Dashboard extends MarkdownRenderChild {
       }));
 
       const save = () => {
-        cy.nodes().forEach(n => { saved[n.id()] = { x: Math.round(n.position("x")), y: Math.round(n.position("y")) }; });
-        this.plugin.saveSettings();
+        const pos: Layout = {};
+        cy.nodes().forEach(n => { pos[n.data("label")] = { x: Math.round(n.position("x")), y: Math.round(n.position("y")) }; });
+        Object.assign(saved, pos);
+        store.saveLayout(book, saved);
       };
-      const layout = (fresh: boolean) => {
-        // keep nodes that already have a place, lay out only the new ones
-        const placed = fresh ? cy.collection() : cy.nodes().filter(n => !!saved[n.id()]);
+      // Deterministic: start from a circle in story order (no randomness), so the same data always gives the same picture.
+      const layout = (reset: boolean) => {
+        const placed = reset ? cy.collection() : cy.nodes().filter(n => !!saved[n.data("label")]);
         if (placed.length === cy.nodes().length) { cy.fit(undefined, 40); return; }
+        const fresh = cy.nodes().not(placed), R = 60 + 30 * cy.nodes().length, side = 150 * Math.sqrt(cy.nodes().length);
+        const center = placed.length ? placed.boundingBox() : { x1: 0, y1: 0, w: 0, h: 0 };
+        fresh.forEach((n, i) => {
+          const a = (2 * Math.PI * i) / fresh.length - Math.PI / 2;
+          n.position({ x: center.x1 + center.w / 2 + R * Math.cos(a), y: center.y1 + center.h / 2 + R * Math.sin(a) });
+        });
         placed.lock();
         const opts = chars.length > 2
-          ? { name: "cose", animate: false, randomize: fresh || !placed.length, nodeDimensionsIncludeLabels: true, idealEdgeLength: () => 130, nodeRepulsion: () => 9000, padding: 40 }
-          : { name: "circle", padding: 80 };
+          ? { name: "cose", animate: false, randomize: false, boundingBox: { x1: 0, y1: 0, w: 1.4 * side, h: side }, // fixed box: same result on any screen size
+             nodeDimensionsIncludeLabels: true, idealEdgeLength: () => 130, nodeRepulsion: () => 9000, padding: 40 }
+          : { name: "preset", padding: 80 };
         const l = cy.layout(opts as cytoscape.LayoutOptions);
         l.one("layoutstop", () => { placed.unlock(); cy.fit(undefined, 40); save(); });
         l.run();
       };
       const focus = (id: string | null) => {
         cy.elements().removeClass("faded");
-        if (id) cy.elements().not(cy.getElementById(id).closedNeighborhood()).addClass("faded");
-        this.showInfo(info, book, chars.find(ch => ch.file.path === id), chars);
+        const el = id ? cy.getElementById(id) : null;
+        if (el?.isNode()) cy.elements().not(el.closedNeighborhood()).addClass("faded");
+        if (el?.isEdge()) cy.elements().not(el.union(el.connectedNodes())).addClass("faded");
+        const rel = id ? rels.get(id) : undefined;
+        if (rel) this.showRelation(info, book, rel.owner, rel.rel, rel.other);
+        else this.showInfo(info, book, chars.find(ch => ch.file.path === id), chars);
       };
 
       // Connect mode: tap one person, then another, to open "add relation" with both filled in.
@@ -222,9 +240,9 @@ export class Dashboard extends MarkdownRenderChild {
       linkBtn.onclick = () => setConnect(!connecting);
 
       cy.on("tap", e => {
-        const id = e.target !== cy && e.target.isNode() ? (e.target.id() as string) : null;
+        const id = e.target !== cy ? (e.target.id() as string) : null;
         if (!connecting) return focus(id);
-        if (!id) return setConnect(true);
+        if (!id || !e.target.isNode()) return setConnect(true);
         if (!from || from === id) return setConnect(true, id);
         const a = byId(from), b = byId(id);
         setConnect(false);
@@ -244,6 +262,27 @@ export class Dashboard extends MarkdownRenderChild {
     };
   }
 
+  private deleteRelation(owner: Character, rel: Relation, other: string) {
+    new ConfirmModal(this.plugin.app, `‘${owner.name} – ${other}’ 관계(${relLabel(rel)})를 삭제할까요?`,
+      () => this.plugin.store.removeRelation(owner, rel)).open();
+  }
+
+  private showRelation(info: HTMLElement, book: Book, owner: Character, rel: Relation, other: Character) {
+    info.empty();
+    const t = REL_TYPES[rel.type] ?? REL_TYPES.other;
+    const pair = info.createDiv("inbooks-pair");
+    for (const ch of [owner, other]) {
+      const p = pair.createEl("a", { cls: "inbooks-person", href: "#" });
+      p.createEl("img", { attr: { src: avatarUri(ch.avatar), alt: "" } });
+      p.createSpan({ text: ch.name });
+      p.onclick = e => { e.preventDefault(); this.open(ch.file.path); };
+      if (ch === owner) pair.createSpan({ cls: "inbooks-pair-rel", text: relLabel(rel) }).style.borderColor = t.color;
+    }
+    const btns = info.createDiv("inbooks-info-actions");
+    btns.createEl("button", { cls: "mod-warning", text: "관계 삭제" }).onclick = () => this.deleteRelation(owner, rel, other.name);
+    btns.createEl("button", { text: "관계 추가" }).onclick = () => this.plugin.addRelation(book, owner, other);
+  }
+
   private showInfo(info: HTMLElement, book: Book, c: Character | undefined, chars: Character[]) {
     info.empty();
     if (!c) return;
@@ -252,14 +291,15 @@ export class Dashboard extends MarkdownRenderChild {
     const body = info.createDiv("inbooks-info-body");
     body.createDiv({ cls: "inbooks-name", text: c.name });
     if (c.summary) body.createDiv({ cls: "inbooks-summary", text: c.summary });
-    const rels = body.createDiv("inbooks-rels");
+    const list = body.createDiv("inbooks-rels");
     for (const o of chars) for (const r of o.relations) {
       const mine = o === c;
       if (!mine && store.resolve(r.to, o.file.path) !== c.file) continue;
-      const t = REL_TYPES[r.type] ?? REL_TYPES.other;
-      const row = rels.createDiv("inbooks-rel");
-      row.createSpan({ cls: "inbooks-swatch" }).style.background = t.color;
-      row.createSpan({ text: `${t.label} · ${mine ? store.resolve(r.to, o.file.path)?.basename ?? r.to : o.name}${r.note ? ` — ${r.note}` : ""}` });
+      const otherName = mine ? store.resolve(r.to, o.file.path)?.basename ?? r.to.replace(/^\[\[|\]\]$/g, "") : o.name;
+      const row = list.createDiv("inbooks-rel");
+      row.createSpan({ cls: "inbooks-swatch" }).style.background = (REL_TYPES[r.type] ?? REL_TYPES.other).color;
+      row.createSpan({ text: `${relLabel(r)} · ${otherName}` });
+      iconButton(row, "x", `${otherName}와의 관계 삭제`, "clickable-icon inbooks-rel-del").onclick = () => this.deleteRelation(o, r, mine ? otherName : c.name);
     }
     const btns = info.createDiv("inbooks-info-actions");
     btns.createEl("button", { text: "관계 추가" }).onclick = () => this.plugin.addRelation(book, c);

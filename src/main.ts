@@ -3,19 +3,16 @@ import { Dashboard } from "./dashboard";
 import { Book, Character, Store } from "./data";
 import { BookModal, BookSuggest, CharacterModal, EventModal, QuoteModal, RelationModal, ReviewModal } from "./modals";
 
-interface Settings {
-  rootFolder: string;
-  /** Graph node positions by character note path. */
-  positions: Record<string, { x: number; y: number }>;
-}
-const DEFAULTS: Settings = { rootFolder: "InBooks", positions: {} };
+interface Settings { rootFolder: string }
+const DEFAULTS: Settings = { rootFolder: "InBooks" };
 
 export default class InBooksPlugin extends Plugin {
   settings: Settings = { ...DEFAULTS };
   store = new Store(this.app, () => this.settings.rootFolder);
 
   async onload() {
-    this.settings = { ...DEFAULTS, positions: {}, ...(await this.loadData()) };
+    const { rootFolder } = { ...DEFAULTS, ...(await this.loadData()) }; // drops 0.2.0's per-device positions
+    this.settings = { rootFolder };
     this.addSettingTab(new InBooksSettings(this.app, this));
     this.registerMarkdownCodeBlockProcessor("inbooks", (_src, el, ctx) => ctx.addChild(new Dashboard(el, this, ctx.sourcePath)));
 

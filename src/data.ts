@@ -7,6 +7,8 @@ export interface Character {
   file: TFile; name: string; aliases: string[]; avatar: string; gender: string; age: string;
   summary: string; firstPage: string; relations: Relation[];
 }
+/** Graph node positions by character name. */
+export type Layout = Record<string, { x: number; y: number }>;
 export type CharacterInput = Omit<Character, "file" | "relations">;
 
 export const REL_TYPES: Record<string, { label: string; color: string }> = {
@@ -75,12 +77,22 @@ export class Store {
 
   eventsPath = (b: Book) => `${b.folder}/events.md`;
   reviewPath = (b: Book) => `${b.folder}/review.md`;
+  layoutPath = (b: Book) => `${b.folder}/layout.json`;
   quotesPath = (b: Book) => `${b.folder}/quotes.md`;
 
   private async read(path: string) {
     const f = this.app.vault.getAbstractFileByPath(path);
     return f instanceof TFile ? this.app.vault.cachedRead(f) : "";
   }
+  /** Stored in the book folder (not plugin data) so it syncs with the vault and every device shows the same graph. */
+  async layout(b: Book): Promise<Layout> {
+    try {
+      const j = JSON.parse(await this.app.vault.adapter.read(this.layoutPath(b)));
+      return j && typeof j === "object" && !Array.isArray(j) ? j : {};
+    } catch { return {}; }
+  }
+  saveLayout(b: Book, pos: Layout) { return this.app.vault.adapter.write(this.layoutPath(b), JSON.stringify(pos, null, 1)); }
+
   review(b: Book) { return this.read(this.reviewPath(b)); }
   async events(b: Book): Promise<Parsed<BookEvent>> { return parseEvents(await this.read(this.eventsPath(b))); }
   async quotes(b: Book): Promise<Parsed<Quote>> { return parseQuotes(await this.read(this.quotesPath(b))); }
@@ -149,6 +161,16 @@ export class Store {
       const rel: Relation = { to: `[[${to.name}]]`, type };
       if (note) rel.note = note;
       fm.relations = [...(Array.isArray(fm.relations) ? fm.relations : []), rel];
+    });
+  }
+
+  /** Removes one matching relation from `owner`'s note. */
+  async removeRelation(owner: Character, rel: Relation) {
+    await this.app.fileManager.processFrontMatter(owner.file, fm => {
+      const list: any[] = Array.isArray(fm.relations) ? fm.relations : [];
+      const i = list.findIndex(r => r && str(r.to) === rel.to && (str(r.type) || "other") === rel.type && str(r.note) === (rel.note ?? ""));
+      if (i >= 0) list.splice(i, 1);
+      fm.relations = list;
     });
   }
 
