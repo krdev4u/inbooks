@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { TFile } from "obsidian";
 import * as stub from "./obsidian-stub";
-import { Book, Store, today } from "../src/data";
+import { Book, Store, pickBooks, today } from "../src/data";
+import { setLanguage, tr, translations } from "../src/i18n";
 import { BookSuggest, CharacterModal, Form, RelationModal } from "../src/modals";
 import { NEW_BOOK_BODY, getSection, parseQuotes } from "../src/parse";
 
@@ -40,6 +41,19 @@ async function main() {
   fm = { status: "finished", finished: "2020-01-02" };
   await store.setStatus(book, "reading");
   assert.equal(fm.finished, "2020-01-02");
+
+  // 읽을 예정 → 독서중 fills in the start date, going back the same day removes it
+  fm = { status: "planned" };
+  await store.setStatus(book, "reading");
+  assert.equal(fm.started, today());
+  await store.setStatus(book, "planned");
+  assert.equal("started" in fm, false);
+
+  // a one-way relation replaces the pair's relation, whichever way it was written
+  reset();
+  await store.setRelation(book, "가", "나", "friend", "");
+  await store.setRelation(book, "나", "가", "other", "짝사랑", true);
+  assert.equal(getSection(md, "관계"), "- 나 → 가: 기타 (짝사랑)");
 
   // a quote without a page; an unreadable character is refused without touching the note
   reset();
@@ -92,17 +106,17 @@ async function main() {
 
   // relation: choosing a pair loads its relation; leaving it clears what was loaded but not what was typed
   const people = ["가", "나", "다"].map(name => ({ name })) as any;
-  const rel: any = new RelationModal(app, store, book, people, [{ raw: "", a: "나", b: "가", type: "enemy", note: "원수" }], "가", "다");
+  const rel: any = new RelationModal(app, store, book, people, [{ raw: "", a: "나", b: "가", type: "enemy", note: "원수", dir: true }], "가", "다");
   rel.open();
   assert.equal(rel.type, "friend");
   rel.to = "나"; rel.pairChanged();
-  assert.deepEqual([rel.type, rel.note], ["enemy", "원수"]);
+  assert.deepEqual([rel.type, rel.note, rel.dir], ["enemy", "원수", "back"]);
   rel.to = "다"; rel.pairChanged();
-  assert.deepEqual([rel.type, rel.note], ["friend", ""]);
+  assert.deepEqual([rel.type, rel.note, rel.dir], ["friend", "", "both"]);
   rel.note = "직접 씀"; rel.from = "나"; rel.pairChanged();
   assert.equal(rel.note, "직접 씀");
 
-  const related: any = new RelationModal(app, store, book, people, [{ raw: "", a: "나", b: "가", type: "enemy", note: "" }], "가");
+  const related: any = new RelationModal(app, store, book, people, [{ raw: "", a: "나", b: "가", type: "enemy", note: "", dir: false }], "가");
   assert.deepEqual([related.to, related.type], ["다", "friend"], "adding starts with someone not related yet");
 
   // new character: a person by default, then the last group with the next face; editing keeps the avatar
@@ -114,6 +128,30 @@ async function main() {
   // book list: reading first (also when the status is missing), order otherwise kept
   const books = [["a", "finished"], ["b", "reading"], ["c", "dropped"], ["d", ""]].map(([title, status]) => ({ title, status })) as Book[];
   assert.deepEqual(new BookSuggest(app, books, () => {}).getItems().map(b => b.title), ["b", "d", "a", "c"]);
+
+  // book list
+  const shelf = [["나", "finished", 3, "2026-01-01", 1], ["가", "", 5, "", 2], ["다", "finished", 5, "2026-02-01", 3]]
+    .map(([title, status, rating, finished, modified]) => ({ title, status, rating, finished, modified, author: title === "나" ? "김 하늘" : "" })) as Book[];
+  const titles = (...a: [string, string, any]) => pickBooks(shelf, ...a).map(b => b.title).join("");
+  assert.equal(titles("", "", "title"), "가나다");
+  assert.equal(titles("", "", "modified"), "다가나");
+  assert.equal(titles("", "", "rating"), "가다나");
+  assert.equal(titles("", "", "finished"), "다나가");
+  assert.equal(titles("reading", "", "title"), "가", "no status counts as reading");
+  assert.equal(titles("finished", "김하", "title"), "나");
+
+  // language: every translation keeps its placeholders; what goes into the note stays Korean
+  const slots = (s: string) => [...s.matchAll(/\{\d\}/g)].map(m => m[0]).sort().join();
+  for (const [ko, en] of Object.entries(translations)) assert.equal(slots(en), slots(ko), ko);
+  setLanguage("auto", "ko");
+  assert.equal(tr("사건 {0}", 3), "사건 3");
+  setLanguage("auto", "en");
+  assert.equal(tr("사건 {0}", 3), "Events 3");
+  reset();
+  await store.setRelation(book, "가", "나", "friend", "");
+  assert.equal(getSection(md, "관계"), "- 가 ↔ 나: 친구");
+  setLanguage("ko", "en");
+  assert.equal(tr("저장"), "저장");
   console.log("store ok");
 }
 main().catch(e => { console.error(e); process.exit(1); });

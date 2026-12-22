@@ -1,9 +1,11 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from "obsidian";
 import {
-  BookEvent, Character, NEW_BOOK_BODY, Parsed, Quote, Relation, Section, appendItem, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent,
-  formatQuote, formatRelation, getSection, linksIn, pageNum, parseCharacters, parseEvents, parseQuotes, parseRelations,
+  BookEvent, Character, NEW_BOOK_BODY, Parsed, Quote, Relation, absorbStrays, appendItem, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent,
+  formatQuote, formatRelation, getSection, linksIn, pageNum, parseBook, parseCharacters, parseEvents, parseQuotes, parseRelations,
   replaceItem, saveText, setSection,
 } from "./parse";
+
+import { Key, tr } from "./i18n";
 
 export { REL_TYPES } from "./parse";
 export type { BookEvent, Character, Quote, Relation } from "./parse";
@@ -13,20 +15,40 @@ export type Layout = Record<string, { x: number; y: number }>;
 export interface Book {
   file: TFile; title: string; author: string; status: string; rating: number; summary: string;
   published: string; started: string; finished: string; layout: Layout;
+  /** last change of the note (ms) */
+  modified: number;
   /** Old folder-per-book structure (≤ 0.7): only "convert" is offered. */
   legacy: boolean;
 }
 export type BookInfo = Pick<Book, "author" | "status" | "published" | "started" | "finished">;
 export interface BookData {
   book: Book; chars: Parsed<Character>; rels: Parsed<Relation>; events: Parsed<BookEvent>; quotes: Parsed<Quote>; plot: string; review: string;
+  /** "## x" headings that cut the plot short */
+  strays: string[];
 }
 export type CharacterInput = Omit<Character, "raw">;
 export type EventInput = Omit<BookEvent, "raw">;
 export type QuoteInput = Omit<Quote, "raw">;
 
-export const STATUS: Record<string, string> = { reading: "독서중", finished: "완독", dropped: "중단" };
+export const STATUS: Record<string, Key> = { planned: "읽을 예정", reading: "독서중", finished: "완독", dropped: "중단" };
 
-const CHANGED = "창을 연 뒤에 노트 내용이 바뀌어 저장하지 않았습니다. 쓴 글을 복사해 두고 창을 다시 열어 주세요.";
+/** Missing or unknown statuses count as being read. */
+export const statusOf = (b: Pick<Book, "status">) => (STATUS[b.status] ? b.status : "reading");
+
+export const SORTS = { modified: "최근 수정순", title: "제목순", rating: "별점순", finished: "완료일순" } as const;
+export type Sort = keyof typeof SORTS;
+/** The book list: filter by status ("" = all) and title/author, then sort. Ties keep title order. */
+export function pickBooks(books: Book[], status: string, query: string, sort: Sort): Book[] {
+  const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+  const by: Record<Sort, (a: Book, b: Book) => number> = {
+    title: () => 0, modified: (a, b) => b.modified - a.modified, rating: (a, b) => b.rating - a.rating,
+    finished: (a, b) => b.finished.localeCompare(a.finished),
+  };
+  return books.filter(b => (!status || statusOf(b) === status) && norm(b.title + "\n" + b.author).includes(norm(query)))
+    .sort((a, b) => a.title.localeCompare(b.title, "ko")).sort(by[sort]);
+}
+
+const CHANGED: Key = "창을 연 뒤에 노트 내용이 바뀌어 저장하지 않았습니다. 쓴 글을 복사해 두고 창을 다시 열어 주세요.";
 const str = (v: unknown) => (v == null ? "" : String(v));
 export const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 /** YAML may hand back a Date; keep dates as YYYY-MM-DD strings. */
@@ -69,7 +91,7 @@ export class Store {
           file: f, title: f.basename, author: str(fm.author), status: str(fm.status),
           rating: rating >= 1 && rating <= 5 ? rating : 0, summary: str(fm.summary),
           published: date(fm.published), started: date(fm.started), finished: date(fm.finished),
-          layout: parseLayout(fm.layout), legacy: this.isLegacy(f),
+          layout: parseLayout(fm.layout), modified: f.stat.mtime, legacy: this.isLegacy(f),
         };
       })
       .sort((a, b) => a.title.localeCompare(b.title, "ko"));
@@ -83,23 +105,18 @@ export class Store {
   }
 
   async load(book: Book): Promise<BookData> {
-    const md = await this.app.vault.cachedRead(book.file);
-    const sec = (s: Section) => getSection(md, s);
-    return {
-      book, chars: parseCharacters(sec("인물")), rels: parseRelations(sec("관계")), events: parseEvents(sec("사건")),
-      quotes: parseQuotes(sec("명문장")), plot: sec("줄거리"), review: sec("서평"),
-    };
+    return { book, ...parseBook(await this.app.vault.cachedRead(book.file)) };
   }
 
   /** Edit the note body atomically; `fn` returns null when what the user acted on is gone (changed meanwhile). */
-  private async edit(b: Book, fn: (md: string) => string | null, message = "노트 내용이 그사이 바뀌었습니다. 화면을 새로 보고 다시 시도하세요.") {
+  private async edit(b: Book, fn: (md: string) => string | null, message: Key = "노트 내용이 그사이 바뀌었습니다. 화면을 새로 보고 다시 시도하세요.") {
     let stale = false;
     await this.app.vault.process(b.file, md => {
       const next = fn(md);
       if (next === null) { stale = true; return md; }
       return next;
     });
-    if (stale) throw new Error(message);
+    if (stale) throw new Error(tr(message));
   }
   private front(b: Book, fn: (fm: any) => void) { return this.app.fileManager.processFrontMatter(b.file, fn); }
 
@@ -109,6 +126,9 @@ export class Store {
     return this.front(b, fm => {
       // leaving 완독 the same day undoes the date it filled in; an older date is the user's record and stays
       if (fm.status === "finished" && status !== "finished" && date(fm.finished) === today()) delete fm.finished;
+      // the same for a start date when a book goes back to 읽을 예정
+      if (status === "planned" && date(fm.started) === today()) delete fm.started;
+      if (fm.status === "planned" && status === "reading" && !fm.started) fm.started = today();
       fm.status = status;
       if (status === "finished" && !fm.finished) fm.finished = today();
     });
@@ -117,7 +137,7 @@ export class Store {
   setRating(b: Book, rating: number) { return this.front(b, fm => { if (rating) fm.rating = rating; else delete fm.rating; }); }
   setSummary(b: Book, text: string, opened: string) {
     return this.front(b, fm => {
-      if (str(fm.summary).trim() !== opened.trim()) throw new Error(CHANGED);
+      if (str(fm.summary).trim() !== opened.trim()) throw new Error(tr(CHANGED));
       if (text.trim()) fm.summary = text.trim(); else delete fm.summary;
     });
   }
@@ -125,6 +145,7 @@ export class Store {
 
   // ── free-text sections (`opened` = what the modal showed; if the note differs by now, nothing is overwritten) ──
   setPlot(b: Book, text: string, opened: string) { return this.edit(b, md => saveText(md, "줄거리", text, opened), CHANGED); }
+  absorbStrays(b: Book) { return this.edit(b, absorbStrays); }
   async saveReview(b: Book, rating: number, text: string, opened: string) {
     await this.edit(b, md => saveText(md, "서평", text, opened), CHANGED);
     await this.setRating(b, rating);
@@ -135,7 +156,7 @@ export class Store {
     const renamed = old && old.name !== c.name ? old.name : null;
     await this.edit(b, md => {
       if (parseCharacters(getSection(md, "인물")).items.some(x => x.name === c.name && x.raw !== old?.raw))
-        throw new Error(`이미 있는 인물입니다: ${c.name}`);
+        throw new Error(tr("이미 있는 인물입니다: {0}", c.name));
       let out: string | null = old ? replaceItem(md, "인물", old.raw, encodeCharacter(c)) : appendItem(md, "인물", encodeCharacter(c));
       if (out && renamed) out = renameEverywhere(out, renamed, c.name);
       return out;
@@ -150,19 +171,19 @@ export class Store {
   deleteCharacter(b: Book, c: Character) {
     return this.edit(b, md => {
       let out = replaceItem(md, "인물", c.raw, null);
-      for (const r of parseRelations(getSection(md, "관계")).items)
+      for (const r of parseBook(md).rels.items)
         if (out && (r.a === c.name || r.b === c.name)) out = replaceItem(out, "관계", r.raw, null);
       return out;
     });
   }
 
   // ── 관계: one per pair ──
-  setRelation(b: Book, a: string, c: string, type: string, note: string) {
+  setRelation(b: Book, a: string, c: string, type: string, note: string, dir = false) {
     return this.edit(b, md => {
       let out = md;
-      for (const r of parseRelations(getSection(md, "관계")).items)
+      for (const r of parseBook(md).rels.items)
         if ((r.a === a && r.b === c) || (r.a === c && r.b === a)) out = replaceItem(out, "관계", r.raw, null) ?? out;
-      return appendItem(out, "관계", formatRelation({ a, b: c, type, note }));
+      return appendItem(out, "관계", formatRelation({ a, b: c, type, note, dir }));
     });
   }
   removeRelation(b: Book, r: Relation) { return this.edit(b, md => replaceItem(md, "관계", r.raw, null)); }
@@ -182,7 +203,7 @@ export class Store {
   async createBook(title: string, info: BookInfo, parent?: string): Promise<TFile> {
     const root = normalizePath(parent ?? (this.root() || "/"));
     const path = normalizePath(root === "/" ? `${title}.md` : `${root}/${title}.md`);
-    if (this.app.vault.getAbstractFileByPath(path)) throw new Error(`이미 있는 책입니다: ${path}`);
+    if (this.app.vault.getAbstractFileByPath(path)) throw new Error(tr("이미 있는 책입니다: {0}", path));
     if (root !== "/" && !this.app.vault.getAbstractFileByPath(root)) await this.app.vault.createFolder(root);
     const file = await this.app.vault.create(path, NEW_BOOK_BODY);
     await this.app.fileManager.processFrontMatter(file, fm => { fm.inbooks = "book"; writeInfo(fm, info); });
@@ -199,7 +220,7 @@ export class Store {
     const dir = b.file.parent!;
     const parent = dir.parent?.path ?? "/";
     const path = normalizePath(parent === "/" ? `${b.title}.md` : `${parent}/${b.title}.md`);
-    if (vault.getAbstractFileByPath(path)) throw new Error(`이미 있는 파일입니다: ${path}`);
+    if (vault.getAbstractFileByPath(path)) throw new Error(tr("이미 있는 파일입니다: {0}", path));
     const read = async (name: string) => {
       const f = vault.getAbstractFileByPath(`${dir.path}/${name}`);
       return f instanceof TFile ? vault.read(f) : "";
@@ -223,7 +244,7 @@ export class Store {
         const key = [f.basename, to].sort().join("\u0000");
         if (!to || pairs.has(key)) continue;
         pairs.add(key);
-        rels.push(formatRelation({ a: f.basename, b: to, type: str(r.type) || "other", note: str(r.note) }));
+        rels.push(formatRelation({ a: f.basename, b: to, type: str(r.type) || "other", note: str(r.note), dir: false }));
       }
       const memo = bodyOf(await vault.read(f));
       if (memo) memos.push(`### ${f.basename}\n\n${memo}`);

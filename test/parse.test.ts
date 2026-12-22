@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {
-  NEW_BOOK_BODY, appendItem, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent, formatQuote, formatRelation, getSection,
-  parseCharacters, parseEvents, parseQuotes, parseRelations, replaceItem, saveText, setSection,
+  NEW_BOOK_BODY, absorbStrays, appendItem, compareLoc, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent, formatQuote, formatRelation, getSection,
+  matchesName, parseBook, parseCharacters, parseEvents, parseQuotes, parseRelations, replaceItem, saveText, setSection, strayHeadings, unknownNames,
 } from "../src/parse";
 import { AGES, GENDERS, VARIANTS, avatarId, avatarSvg, parseAvatarId } from "../src/avatars";
 
@@ -33,10 +33,15 @@ md = replaceItem(md, "인물", c2, null)!;
 assert.equal(getSection(md, "인물"), `${c1b}\n- 손으로 쓴 이상한 줄`);
 
 // relations
-const r = formatRelation({ a: "한서윤", b: "강도윤", type: "lover", note: "첫사랑 (고교)" });
+const r = formatRelation({ a: "한서윤", b: "강도윤", type: "lover", note: "첫사랑 (고교)", dir: false });
 assert.equal(r, "- 한서윤 ↔ 강도윤: 연인/배우자 (첫사랑 (고교))");
-assert.deepEqual(parseRelations(r).items[0], { raw: r, a: "한서윤", b: "강도윤", type: "lover", note: "첫사랑 (고교)" });
+assert.deepEqual(parseRelations(r).items[0], { raw: r, a: "한서윤", b: "강도윤", type: "lover", note: "첫사랑 (고교)", dir: false });
 assert.equal(parseRelations("- 가 ↔ 나: 모르는관계").items[0].type, "other");
+
+const oneWay = formatRelation({ a: "가", b: "나", type: "other", note: "A → B", dir: true });
+assert.equal(oneWay, "- 가 → 나: 기타 (A → B)");
+for (const line of [oneWay, "- 나 ← 가: 기타 (A → B)"])
+  assert.deepEqual(parseRelations(line).items[0], { raw: line, a: "가", b: "나", type: "other", note: "A → B", dir: true });
 
 // events
 const e1 = formatEvent({ loc: "45", key: true, title: "재개발 통보", desc: "매입\n의사", people: ["박 사장", "정옥"] });
@@ -99,6 +104,26 @@ assert.equal(getSection(free, "줄거리"), "도입\n\n### 1부\n본문\n\n### �
 assert.equal(parseCharacters(getSection(free, "인물")).items.length, 1);
 assert.equal(saveText(free, "줄거리", "새 글", "예전 글"), null);
 assert.throws(() => saveText(free, "줄거리", "```\n안 닫힘", getSection(free, "줄거리")), /코드 블록/);
+
+// story order
+assert.deepEqual(["", "1부 10장", "p.45", "1부 2장", "3장", "1부"].sort(compareLoc), ["1부", "1부 2장", "1부 10장", "3장", "p.45", ""]);
+
+// aliases count as the character, unless two people share one; raw text stays as written
+const whole = parseBook(["## 인물", "- **한서윤** (서윤, 선생)", "- **강도윤** (도윤, 선생)", "## 관계", "- 서윤 ↔ 도윤: 친구", "- 선생 ↔ 한서윤: 동료",
+  "## 사건", "- p.1 **만남** — (인물: 서윤, 한서윤)", "## 명문장", "> 글", "> — p.2, 도윤"].join("\n"));
+assert.deepEqual([whole.rels.items[0].a, whole.rels.items[0].b, whole.rels.items[0].raw], ["한서윤", "강도윤", "- 서윤 ↔ 도윤: 친구"]);
+assert.deepEqual(whole.events.items[0].people, ["한서윤"]);
+assert.equal(whole.quotes.items[0].speaker, "강도윤");
+assert.deepEqual(unknownNames(whole.chars.items, whole.rels.items), ["선생"]);
+assert.ok(matchesName(whole.chars.items[0], "서 윤") && !matchesName(whole.chars.items[0], "도윤"));
+
+// hand-written ## headings after the plot are found and folded into it; other sections stay
+const cut = "## 줄거리\n도입\n\n## 1부\n본문\n```\n## 코드\n```\n## 2부\n끝\n\n## 인물\n- **가**\n\n## 서평\n좋음\n\n## 내 메모\n메모";
+assert.deepEqual(strayHeadings(cut), ["1부", "2부"]);
+const joined = absorbStrays(cut);
+assert.equal(getSection(joined, "줄거리"), "도입\n\n### 1부\n본문\n```\n## 코드\n```\n### 2부\n끝");
+assert.deepEqual(strayHeadings(joined), []);
+assert.ok(joined.endsWith("## 내 메모\n메모"));
 
 // ── avatars: every one distinct, ids round-trip, bad ids fall back ──
 const svgs = new Set<string>();

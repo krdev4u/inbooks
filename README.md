@@ -2,9 +2,9 @@
 
 Track characters, relationships, key events, and favorite quotes from the novels you read. Each book is one plain Markdown note with a dashboard: summary, plot, relationship graph, event timeline, quotes, and review.
 
-To start, run the command **InBooks: 새 책 만들기** (new book) or click the book icon in the ribbon, then fill in the dashboard tabs.
+To start, run the command **InBooks: New book** or click the book icon in the ribbon, then fill in the dashboard tabs.
 
-> The plugin's interface is in Korean only. It works offline and makes no network requests.
+> The interface follows Obsidian's language: Korean, or English for every other language (you can change it in the plugin settings). Section headings and relationship types saved in notes are always Korean. The plugin works offline and makes no network requests.
 
 ---
 
@@ -14,15 +14,16 @@ To start, run the command **InBooks: 새 책 만들기** (new book) or click the
 ## 기능
 | 탭 | 하는 일 |
 |---|---|
-| **요약** | 한 화면에 요약 → 줄거리 → 관계도 → 사건(한 줄씩) → 명문장(한 줄씩) → 서평. 사건 줄을 누르면 관계도에서 그 인물들이 강조됩니다 |
+| **요약** | 한 화면에 요약 → 줄거리 → 관계도 → 사건(한 줄씩) → 명문장(한 줄씩, 누르면 전체 문장) → 서평. 사건 줄을 누르면 관계도에서 그 인물들이 강조됩니다 |
 | **줄거리** | 긴 줄거리를 마크다운으로 기록 |
 | **사건** | 페이지 순 타임라인, ★ 핵심 사건 강조, **핵심만** 보기, 관련 인물 표시. ✏️ 수정 · 🗑 삭제 |
 | **명문장** | 좋은 문장을 페이지 번호(선택) · 말한 인물 · 내 생각과 함께 저장. ✏️ 수정 · 🗑 삭제 |
 | **서평** | 별점 1~5개와 서평 |
 | **인물** | 이름 · 별칭 · 한 줄 소개 · 첫 등장 페이지. 아바타는 남/여(연령대 5 × 6종 = 60개 그림) 또는 **존재**(사람이 아닌 존재: 그 존재를 대표하는 표정 이모지 30개 — 기쁨 · 분노 · 슬픔/두려움 · 생각/냉소 · 신비) 중 클릭으로 선택 |
 
-- **관계도**: 인물을 누르면 정보, 관계선을 누르면 변경/삭제, 🔗 연결 버튼 → 두 인물을 차례로 누르면 관계 설정. 두 인물 사이 관계는 1개. 옮긴 배치는 책 노트에 저장되어 모든 기기에서 같게 보입니다.
-- **책 정보**: 상단에 저자 · 상태 · 출판일/독서 시작일/완료일 · 별점. ✏️로 편집, 상태 배지를 누르면 독서중 · 완독 · 중단 중에서 고릅니다.
+- **책 목록**: 리본의 책장 아이콘 또는 커맨드 **책 목록 보기**. 상태별로 거르고, 제목·저자로 찾고, 최근 수정·제목·별점·완료일 순으로 정렬합니다.
+- **관계도**: 인물을 누르면 정보와 그 인물이 나온 사건·명문장, 관계선을 누르면 변경/삭제, 🔗 연결 버튼 → 두 인물을 차례로 누르면 관계 설정. 두 인물 사이 관계는 1개이고, 짝사랑처럼 한쪽 방향이면 화살표로 표시합니다. 범례를 누르면 그 관계만 보입니다. 옮긴 배치는 책 노트에 저장되어 모든 기기에서 같게 보입니다.
+- **책 정보**: 상단에 저자 · 상태 · 출판일/독서 시작일/완료일 · 별점. ✏️로 편집, 상태 배지를 누르면 읽을 예정 · 독서중 · 완독 · 중단 중에서 고릅니다.
 
 인물 · 관계 · 사건 · 명문장은 **저장 후 계속 추가**(Ctrl/Cmd+Shift+Enter)로 여러 개를 이어서 입력할 수 있습니다.
 
@@ -57,7 +58,7 @@ InBooks/
 ---
 inbooks: book
 author: 김하늘
-status: reading            # reading(독서중) | finished(완독) | dropped(중단)
+status: reading            # planned(읽을 예정) | reading(독서중) | finished(완독) | dropped(중단)
 rating: 4
 summary: 한두 줄 요약
 published: 2021-03-15
@@ -73,6 +74,7 @@ layout: '{"한서윤":{"x":0,"y":0}}'   # 관계도 배치 (플러그인이 관�
 - **한서윤** (서윤, 윤) p.3 — 한 줄 소개 %%female-young-01%%
 ## 관계
 - 한서윤 ↔ 강도윤: 연인/배우자 (첫사랑)
+- 정옥 → 한서윤: 가족 (할머니)
 ## 사건
 - p.45 ★ **재개발 통보** — 설명 (인물: 박 사장, 정옥)
 ## 명문장
@@ -85,6 +87,7 @@ layout: '{"한서윤":{"x":0,"y":0}}'   # 관계도 배치 (플러그인이 관�
 ~~~~
 - 모든 입력·수정·삭제는 대시보드 탭에서 합니다. 노트 본문을 직접 고쳐도 형식만 맞으면 탭에 반영됩니다.
 - 플러그인은 고치려는 그 줄만 바꿉니다. 직접 추가한 다른 섹션(예: `## 내 메모`)이나 형식이 다른 줄은 건드리지 않습니다.
+- 관계·사건·명문장에 별칭을 적어도 그 인물로 연결됩니다(두 인물이 같은 별칭을 쓰면 제외).
 - 페이지 없이 저장한 명문장은 `— p.?`로 적힙니다. 줄거리·서평 입력 창에 쓴 `## 제목`은 섹션과 섞이지 않게 `### 제목`으로 저장됩니다.
 - `%%...%%`는 아바타 ID입니다. 읽기 모드에서는 보이지 않습니다.
 
