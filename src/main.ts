@@ -26,6 +26,11 @@ export default class InBooksPlugin extends Plugin {
       id: "save-selection-quote", name: "선택한 텍스트를 문장으로 저장",
       editorCallback: (ed: Editor) => this.withBook(b => this.addQuote(b, ed.getSelection())),
     });
+    // Also in the editor's context menu (long-press menu on mobile).
+    this.registerEvent(this.app.workspace.on("editor-menu", (menu, ed) => {
+      const text = ed.getSelection();
+      if (text) menu.addItem(i => i.setTitle("InBooks 문장으로 저장").setIcon("quote").onClick(() => this.withBook(b => this.addQuote(b, text))));
+    }));
   }
 
   /** Use the book of the active note, else ask which book. */

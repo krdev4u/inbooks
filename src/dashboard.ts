@@ -1,5 +1,5 @@
 import cytoscape from "cytoscape";
-import { MarkdownRenderChild, MarkdownRenderer, TAbstractFile, debounce } from "obsidian";
+import { MarkdownRenderChild, MarkdownRenderer, Platform, TAbstractFile, debounce } from "obsidian";
 import { avatarUri } from "./avatars";
 import { Book, Character, REL_TYPES } from "./data";
 import type InBooksPlugin from "./main";
@@ -75,7 +75,10 @@ export class Dashboard extends MarkdownRenderChild {
       edges.push({ data: { id: `${c.file.path}#${i}`, source: c.file.path, target: target.path, label: r.note ? `${t.label}: ${r.note}` : t.label, color: t.color } });
     });
     const box = panel.createDiv({ cls: "inbooks-graph", attr: { "aria-label": `${book.title} 인물 관계도` } });
-    panel.createDiv({ cls: "inbooks-hint", text: "드래그로 이동 · 휠로 확대/축소 · 인물을 더블클릭하면 노트가 열립니다." });
+    panel.createDiv({ cls: "inbooks-hint", text: Platform.isMobile
+      ? "끌어서 이동 · 두 손가락으로 확대/축소 · 인물을 탭하면 정보가 보입니다."
+      : "드래그로 이동 · 휠로 확대/축소 · 인물을 클릭하면 정보, 더블클릭하면 노트가 열립니다." });
+    const info = panel.createDiv("inbooks-info");
     const css = getComputedStyle(document.body);
     const v = (n: string) => css.getPropertyValue(n).trim() || undefined;
     const cy = (this.cy = cytoscape({
@@ -96,6 +99,11 @@ export class Dashboard extends MarkdownRenderChild {
       minZoom: 0.2, maxZoom: 3,
     }));
     cy.on("dbltap", "node", e => this.open(e.target.id()));
+    // Tap shows details with a big "open" button: works with touch, where double-tap is awkward.
+    cy.on("tap", e => {
+      const c = e.target !== cy && e.target.isNode() ? chars.find(c => c.file.path === e.target.id()) : undefined;
+      this.showInfo(info, c, chars);
+    });
     // Lay out once the box has a real size (code blocks render before they are attached).
     let laidOut = false;
     this.ro = new ResizeObserver(() => {
@@ -105,6 +113,24 @@ export class Dashboard extends MarkdownRenderChild {
       cy.layout(chars.length > 2 ? { name: "cose", animate: false, nodeRepulsion: () => 12000, idealEdgeLength: () => 140, padding: 30 } : { name: "circle", padding: 60 }).run();
     });
     this.ro.observe(box);
+  }
+
+  private showInfo(info: HTMLElement, c: Character | undefined, chars: Character[]) {
+    info.empty();
+    if (!c) return;
+    const store = this.plugin.store;
+    info.createEl("img", { attr: { src: avatarUri(c.avatar), alt: "" } });
+    const body = info.createDiv("inbooks-card-body");
+    body.createDiv({ cls: "inbooks-name", text: c.name });
+    if (c.summary) body.createDiv({ text: c.summary });
+    const rels = chars.flatMap(o => o.relations
+      .filter(r => (o === c || store.resolve(r.to, o.file.path) === c.file))
+      .map(r => {
+        const other = o === c ? store.resolve(r.to, o.file.path)?.basename : o.name;
+        return `${(REL_TYPES[r.type] ?? REL_TYPES.other).label} · ${other ?? r.to}${r.note ? ` (${r.note})` : ""}`;
+      }));
+    for (const r of rels) body.createDiv({ cls: "inbooks-muted", text: r });
+    body.createEl("button", { text: "노트 열기", cls: "mod-cta" }).onclick = () => this.open(c.file.path);
   }
 
   private characters(panel: HTMLElement, book: Book, chars: Character[]) {
