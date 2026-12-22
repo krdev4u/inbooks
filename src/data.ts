@@ -1,8 +1,8 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from "obsidian";
 import {
-  BookEvent, Character, NEW_BOOK_BODY, Parsed, Quote, Relation, Section, appendItem, formatCharacter, formatEvent,
+  BookEvent, Character, NEW_BOOK_BODY, Parsed, Quote, Relation, Section, appendItem, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent,
   formatQuote, formatRelation, getSection, linksIn, pageNum, parseCharacters, parseEvents, parseQuotes, parseRelations,
-  replaceItem, setSection,
+  replaceItem, saveText, setSection,
 } from "./parse";
 
 export { REL_TYPES } from "./parse";
@@ -26,6 +26,7 @@ export type QuoteInput = Omit<Quote, "raw">;
 
 export const STATUS: Record<string, string> = { reading: "독서중", finished: "완독", dropped: "중단" };
 
+const CHANGED = "창을 연 뒤에 노트 내용이 바뀌어 저장하지 않았습니다. 쓴 글을 복사해 두고 창을 다시 열어 주세요.";
 const str = (v: unknown) => (v == null ? "" : String(v));
 export const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 /** YAML may hand back a Date; keep dates as YYYY-MM-DD strings. */
@@ -91,32 +92,42 @@ export class Store {
   }
 
   /** Edit the note body atomically; `fn` returns null when what the user acted on is gone (changed meanwhile). */
-  private async edit(b: Book, fn: (md: string) => string | null) {
+  private async edit(b: Book, fn: (md: string) => string | null, message = "노트 내용이 그사이 바뀌었습니다. 화면을 새로 보고 다시 시도하세요.") {
     let stale = false;
     await this.app.vault.process(b.file, md => {
       const next = fn(md);
       if (next === null) { stale = true; return md; }
       return next;
     });
-    if (stale) throw new Error("노트 내용이 그사이 바뀌었습니다. 화면을 새로 보고 다시 시도하세요.");
+    if (stale) throw new Error(message);
   }
   private front(b: Book, fn: (fm: any) => void) { return this.app.fileManager.processFrontMatter(b.file, fn); }
 
   // ── book info (frontmatter) ──
   setInfo(b: Book, info: BookInfo) { return this.front(b, fm => writeInfo(fm, info)); }
   setStatus(b: Book, status: string) {
-    return this.front(b, fm => { fm.status = status; if (status === "finished" && !fm.finished) fm.finished = today(); });
+    return this.front(b, fm => {
+      // leaving 완독 the same day undoes the date it filled in; an older date is the user's record and stays
+      if (fm.status === "finished" && status !== "finished" && date(fm.finished) === today()) delete fm.finished;
+      fm.status = status;
+      if (status === "finished" && !fm.finished) fm.finished = today();
+    });
   }
   /** 0 clears the rating. */
   setRating(b: Book, rating: number) { return this.front(b, fm => { if (rating) fm.rating = rating; else delete fm.rating; }); }
-  setSummary(b: Book, text: string) { return this.front(b, fm => { if (text.trim()) fm.summary = text.trim(); else delete fm.summary; }); }
+  setSummary(b: Book, text: string, opened: string) {
+    return this.front(b, fm => {
+      if (str(fm.summary).trim() !== opened.trim()) throw new Error(CHANGED);
+      if (text.trim()) fm.summary = text.trim(); else delete fm.summary;
+    });
+  }
   saveLayout(b: Book, layout: Layout) { return this.front(b, fm => { fm.layout = JSON.stringify(layout); }); }
 
-  // ── free-text sections (the modals show the whole section, so replacing it loses nothing unseen) ──
-  setPlot(b: Book, text: string) { return this.edit(b, md => setSection(md, "줄거리", text)); }
-  async saveReview(b: Book, rating: number, text: string) {
+  // ── free-text sections (`opened` = what the modal showed; if the note differs by now, nothing is overwritten) ──
+  setPlot(b: Book, text: string, opened: string) { return this.edit(b, md => saveText(md, "줄거리", text, opened), CHANGED); }
+  async saveReview(b: Book, rating: number, text: string, opened: string) {
+    await this.edit(b, md => saveText(md, "서평", text, opened), CHANGED);
     await this.setRating(b, rating);
-    await this.edit(b, md => setSection(md, "서평", text));
   }
 
   // ── 인물 ──
@@ -125,7 +136,7 @@ export class Store {
     await this.edit(b, md => {
       if (parseCharacters(getSection(md, "인물")).items.some(x => x.name === c.name && x.raw !== old?.raw))
         throw new Error(`이미 있는 인물입니다: ${c.name}`);
-      let out: string | null = old ? replaceItem(md, "인물", old.raw, formatCharacter(c)) : appendItem(md, "인물", formatCharacter(c));
+      let out: string | null = old ? replaceItem(md, "인물", old.raw, encodeCharacter(c)) : appendItem(md, "인물", encodeCharacter(c));
       if (out && renamed) out = renameEverywhere(out, renamed, c.name);
       return out;
     });
@@ -158,11 +169,11 @@ export class Store {
 
   // ── 사건 / 명문장 ──
   saveEvent(b: Book, e: EventInput, old?: BookEvent) {
-    return this.edit(b, md => (old ? replaceItem(md, "사건", old.raw, formatEvent(e)) : appendItem(md, "사건", formatEvent(e))));
+    return this.edit(b, md => (old ? replaceItem(md, "사건", old.raw, encodeEvent(e)) : appendItem(md, "사건", encodeEvent(e))));
   }
   deleteEvent(b: Book, e: BookEvent) { return this.edit(b, md => replaceItem(md, "사건", e.raw, null)); }
   saveQuote(b: Book, q: QuoteInput, old?: Quote) {
-    return this.edit(b, md => (old ? replaceItem(md, "명문장", old.raw, formatQuote(q)) : appendItem(md, "명문장", formatQuote(q), true)));
+    return this.edit(b, md => (old ? replaceItem(md, "명문장", old.raw, encodeQuote(q)) : appendItem(md, "명문장", encodeQuote(q), true)));
   }
   deleteQuote(b: Book, q: Quote) { return this.edit(b, md => replaceItem(md, "명문장", q.raw, null)); }
 

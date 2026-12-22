@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {
-  NEW_BOOK_BODY, appendItem, formatCharacter, formatEvent, formatQuote, formatRelation, getSection,
-  parseCharacters, parseEvents, parseQuotes, parseRelations, replaceItem, setSection,
+  NEW_BOOK_BODY, appendItem, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent, formatQuote, formatRelation, getSection,
+  parseCharacters, parseEvents, parseQuotes, parseRelations, replaceItem, saveText, setSection,
 } from "../src/parse";
 import { AGES, GENDERS, VARIANTS, avatarId, avatarSvg, parseAvatarId } from "../src/avatars";
 
@@ -69,6 +69,36 @@ let m2 = "```inbooks\n```\n\n## 줄거리\n\n줄\n\n## 서평\n\n좋음\n";
 m2 = appendItem(m2, "사건", e1);
 assert.ok(m2.indexOf("## 사건") > m2.indexOf("## 줄거리") && m2.indexOf("## 사건") < m2.indexOf("## 서평"));
 assert.equal(getSection(m2, "서평"), "좋음");
+
+// ── what is typed reads back the same, or is refused ──
+const person = (o: object) => parseCharacters(encodeCharacter({ name: "가", aliases: [], firstPage: "", summary: "", avatar: "builtin:male-young-01", ...o })).items[0];
+assert.equal(person({ firstPage: "3장 초반", summary: "소개" }).firstPage, "3장 초반");
+assert.equal(person({ firstPage: "3장 초반", summary: "소개" }).summary, "소개");
+assert.deepEqual(person({ aliases: ["윤(애칭)", "서윤"], firstPage: "p.3" }).aliases, ["윤(애칭)", "서윤"]);
+assert.throws(() => person({ aliases: ["윤("] }), /별칭/);
+assert.throws(() => person({ firstPage: "3 — 4" }), /첫 등장 페이지/);
+
+const quote = (o: object) => parseQuotes(encodeQuote({ text: "문장", page: "1", speaker: "", thought: "", ...o })).items[0];
+assert.deepEqual([quote({ page: "12, 13" }).page, quote({ page: "12, 13" }).speaker], ["12·13", ""]);
+assert.deepEqual([quote({ page: "", speaker: "정옥" }).page, quote({ page: "", speaker: "정옥" }).speaker], ["", "정옥"]);
+assert.equal(quote({ page: "", text: "— 안녕.\n— 잘 가." }).text, "— 안녕.\n— 잘 가.");
+const thought = "첫 문단\n\n> 인용\n## 제목\n---\n```\n내 생각: 끝";
+assert.equal(quote({ thought }).thought, thought);
+const withThought = appendItem(NEW_BOOK_BODY, "명문장", encodeQuote({ text: "문장", page: "1", speaker: "", thought }), true);
+assert.equal(parseQuotes(getSection(setSection(withThought, "서평", "좋음"), "명문장")).items[0].thought, thought);
+assert.throws(() => quote({ text: "앞\n— p.3\n뒤" }), /문장/);
+
+const event = (o: object) => parseEvents(encodeEvent({ loc: "45", key: false, title: "사건", desc: "", people: [], ...o })).items[0];
+assert.deepEqual(event({ desc: "[[가]]를 만남" }).people, ["가"], "a link in the description is allowed");
+assert.throws(() => event({ desc: "끝 (인물: 나)" }), /설명/);
+
+// free text: headings can't hide text or other sections, stale or section-swallowing text is refused
+let free = appendItem(NEW_BOOK_BODY, "인물", c1);
+free = saveText(free, "줄거리", "도입\n\n## 1부\n본문\n\n## 인물\n설명\n\n```\n## 코드\n```", "")!;
+assert.equal(getSection(free, "줄거리"), "도입\n\n### 1부\n본문\n\n### 인물\n설명\n\n```\n## 코드\n```");
+assert.equal(parseCharacters(getSection(free, "인물")).items.length, 1);
+assert.equal(saveText(free, "줄거리", "새 글", "예전 글"), null);
+assert.throws(() => saveText(free, "줄거리", "```\n안 닫힘", getSection(free, "줄거리")), /코드 블록/);
 
 // ── avatars: every one distinct, ids round-trip, bad ids fall back ──
 const svgs = new Set<string>();

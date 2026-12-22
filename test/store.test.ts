@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { TFile } from "obsidian";
+import * as stub from "./obsidian-stub";
+import { Book, Store, today } from "../src/data";
+import { BookSuggest, CharacterModal, Form, RelationModal } from "../src/modals";
+import { NEW_BOOK_BODY, getSection, parseQuotes } from "../src/parse";
+
+let md = "", fm: any = {};
+const app: any = {
+  vault: { process: async (_: unknown, fn: (s: string) => string) => { md = fn(md); } },
+  fileManager: { processFrontMatter: async (_: unknown, fn: (f: any) => void) => fn(fm) },
+};
+const store = new Store(app, () => "InBooks");
+const book = { file: new (TFile as any)("책.md"), title: "책", layout: {}, status: "reading", summary: "" } as unknown as Book;
+const reset = () => { md = NEW_BOOK_BODY; fm = {}; };
+
+async function main() {
+  // stale free text is refused and nothing is written
+  reset();
+  await store.setPlot(book, "내 글", "");
+  assert.equal(getSection(md, "줄거리"), "내 글");
+  await assert.rejects(store.setPlot(book, "늦은 글", ""), /저장하지 않았습니다/);
+  assert.equal(getSection(md, "줄거리"), "내 글");
+  await store.saveReview(book, 4, "좋음", "");
+  await assert.rejects(store.saveReview(book, 1, "늦은 서평", ""), /저장하지 않았습니다/);
+  assert.equal(getSection(md, "서평"), "좋음");
+  assert.equal(fm.rating, 4, "rating untouched when the review is refused");
+  fm.summary = "다른 기기에서 쓴 요약";
+  await assert.rejects(store.setSummary(book, "x", ""), /저장하지 않았습니다/);
+  assert.equal(fm.summary, "다른 기기에서 쓴 요약");
+  await store.setSummary(book, "새 요약", "다른 기기에서 쓴 요약");
+  assert.equal(fm.summary, "새 요약");
+
+  // status: a mistaken 완독 leaves no date behind, a date from another day stays
+  reset();
+  await store.setStatus(book, "finished");
+  assert.equal(fm.finished, today());
+  await store.setStatus(book, "reading");
+  assert.equal("finished" in fm, false);
+  fm = { status: "finished", finished: "2020-01-02" };
+  await store.setStatus(book, "reading");
+  assert.equal(fm.finished, "2020-01-02");
+
+  // a quote without a page; an unreadable character is refused without touching the note
+  reset();
+  await store.saveQuote(book, { text: "문장", page: "", speaker: "", thought: "" });
+  assert.equal(parseQuotes(getSection(md, "명문장")).items[0].page, "");
+  const before = md;
+  await assert.rejects(store.saveCharacter(book, { name: "가", aliases: ["윤("], firstPage: "", summary: "", avatar: "" }), /별칭/);
+  assert.equal(md, before);
+
+  // form: closing with changes asks, unchanged or saved doesn't, a second Enter doesn't save again
+  let saves = 0, release = () => {};
+  class TestForm extends Form {
+    fields() {}
+    submit() { saves++; return new Promise<void>(r => (release = r)); }
+  }
+  const open = () => { const f: any = new TestForm(app, "t"); f.controls = [{ value: "", className: "" }]; f.open(); stub.opened.length = 0; return f; };
+  let f = open();
+  f.close();
+  assert.ok(f.closed && !stub.opened.length, "unchanged: closes at once");
+  f = open();
+  f.controls[0].value = "긴 글";
+  f.close();
+  assert.ok(!f.closed && stub.opened.length === 1, "changed: asks first");
+  (stub.opened[0] as any).ok();
+  assert.ok(f.closed, "discard confirmed");
+  f = open();
+  f.controls[0].value = "긴 글";
+  const first = f.save();
+  await f.save();
+  assert.equal(saves, 1);
+  release();
+  await first;
+  assert.ok(f.closed && !stub.opened.length, "saved: closes without asking");
+
+  // relation: choosing a pair loads its relation; leaving it clears what was loaded but not what was typed
+  const people = ["가", "나", "다"].map(name => ({ name })) as any;
+  const rel: any = new RelationModal(app, store, book, people, [{ raw: "", a: "나", b: "가", type: "enemy", note: "원수" }], "가", "다");
+  rel.open();
+  assert.equal(rel.type, "friend");
+  rel.to = "나"; rel.pairChanged();
+  assert.deepEqual([rel.type, rel.note], ["enemy", "원수"]);
+  rel.to = "다"; rel.pairChanged();
+  assert.deepEqual([rel.type, rel.note], ["friend", ""]);
+  rel.note = "직접 씀"; rel.from = "나"; rel.pairChanged();
+  assert.equal(rel.note, "직접 씀");
+
+  // new character: a person by default, then the last group with the next face; editing keeps the avatar
+  const look = (...a: any[]) => { const c = new (CharacterModal as any)(app, store, book, ...a); return [c.g, c.a, c.v]; };
+  assert.deepEqual(look(), ["male", "young", 0]);
+  assert.deepEqual(look(undefined, "builtin:female-senior-06"), ["female", "senior", 0]);
+  assert.deepEqual(look({ name: "가", aliases: [], avatar: "builtin:other-teen-03" }, "builtin:male-young-01"), ["other", "teen", 2]);
+
+  // book list: reading first (also when the status is missing), order otherwise kept
+  const books = [["a", "finished"], ["b", "reading"], ["c", "dropped"], ["d", ""]].map(([title, status]) => ({ title, status })) as Book[];
+  assert.deepEqual(new BookSuggest(app, books, () => {}).getItems().map(b => b.title), ["b", "d", "a", "c"]);
+  console.log("store ok");
+}
+main().catch(e => { console.error(e); process.exit(1); });

@@ -92,9 +92,37 @@ function rebuild(ls: string[], r: [number, number], body: string[]): string {
   return [...res, ...after].join("\n");
 }
 
+/** "## x" typed inside free text would start a new section and hide everything below it, so it becomes "### x". */
+function demote(text: string): string {
+  let fence = false;
+  return lines(text).map(l => {
+    if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+    return fence ? l : l.replace(/^##(?=\s)/, "###");
+  }).join("\n");
+}
+
 export function setSection(md: string, name: Section, content: string): string {
   const { ls, r } = ensureSection(md, name);
-  return rebuild(ls, r, content.trim() ? lines(content.trim()) : []);
+  return rebuild(ls, r, content.trim() ? lines(demote(content.trim())) : []);
+}
+
+/** setSection for text typed in a modal that showed `opened`. Null if the section changed meanwhile; throws if the text would swallow other sections. */
+export function saveText(md: string, name: Section, text: string, opened: string): string | null {
+  if (getSection(md, name) !== opened.trim()) return null;
+  const out = setSection(md, name, text), squash = (s: string) => s.replace(/\s+/g, "");
+  if (squash(getSection(out, name)) !== squash(demote(text)) || SECTIONS.some(s => s !== name && getSection(md, s) !== getSection(out, s)))
+    throw new Error("이대로 저장하면 다른 내용이 가려집니다. 코드 블록(```)이 닫혔는지 확인하세요.");
+  return out;
+}
+
+/** `raw` if it reads back as `want`; otherwise throws, so nothing is saved that the dashboard could not show. */
+function readable<T extends Item>(raw: string, parse: (s: string) => Parsed<T>, want: Omit<T, "raw">, labels: Partial<Record<keyof T, string>>): string {
+  const { items, skipped } = parse(raw);
+  const got = items.length === 1 && !skipped ? items[0] : null;
+  const keys = Object.keys(labels) as (keyof T)[];
+  const bad = keys.filter(k => !got || JSON.stringify(got[k]) !== JSON.stringify((want as T)[k]));
+  if (bad.length) throw new Error(`저장하면 다시 읽을 수 없는 기호가 있습니다. 확인할 칸: ${bad.map(k => labels[k]).join(", ")}`);
+  return raw;
 }
 
 export function appendItem(md: string, name: Section, raw: string, blankBetween = false): string {
@@ -122,7 +150,7 @@ export function replaceItem(md: string, name: Section, raw: string, next: string
 
 // ── 인물 ─────────────────────────────────────────────
 // - **한서윤** (서윤, 윤) p.3 — 소개 %%female-young-01%%
-const CHAR = /^\s*[-*]\s+\*\*(.+?)\*\*\s*(?:\(([^)]*)\))?\s*(?:p\.\s*(\S+))?\s*(?:—\s*(.*?))?\s*(?:%%\s*([\w-]+)\s*%%)?\s*$/;
+const CHAR = /^\s*[-*]\s+\*\*(.+?)\*\*\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?:p\.\s*(.+?))?\s*(?:—\s*(.*?))?\s*(?:%%\s*([\w-]+)\s*%%)?\s*$/;
 
 export function parseCharacters(section: string): Parsed<Character> {
   const items: Character[] = [];
@@ -146,6 +174,12 @@ export function formatCharacter(c: Omit<Character, "raw">): string {
   if (c.summary) parts.push(`— ${oneLine(c.summary).replace(/%%/g, "")}`);
   if (c.avatar) parts.push(`%%${c.avatar.replace(/^builtin:/, "")}%%`);
   return parts.join(" ");
+}
+
+/** formatCharacter for user input: throws if it would not read back the same. */
+export function encodeCharacter(c: Omit<Character, "raw">): string {
+  const want = { ...c, firstPage: oneLine(c.firstPage).replace(/^p\.\s*/, ""), summary: oneLine(c.summary).replace(/%%/g, "").trim() };
+  return readable(formatCharacter(want), parseCharacters, want, { name: "이름", aliases: "별칭", firstPage: "첫 등장 페이지", summary: "한 줄 소개" });
 }
 
 // ── 관계 ─────────────────────────────────────────────
@@ -196,11 +230,25 @@ export function formatEvent(e: Omit<BookEvent, "raw">): string {
   return `- ${head}${rest ? ` — ${rest}` : ""}`;
 }
 
+/** formatEvent for user input: throws if it would not read back the same. */
+export function encodeEvent(e: Omit<BookEvent, "raw">): string {
+  const desc = oneLine(e.desc);
+  const want = { ...e, loc: normLoc(e.loc), title: oneLine(e.title).replace(/\*\*/g, "").trim(), desc, people: e.people.length ? e.people : linksIn(desc) };
+  return readable(formatEvent({ ...want, people: e.people }), parseEvents, want, { loc: "페이지 / 챕터", title: "제목", desc: "설명", people: "관련 인물" });
+}
+
 // ── 명문장 ───────────────────────────────────────────
 // > 문장
 // > — p.58, 정옥
 // 내 생각: ...
+// A quote without a page is written "— p.?" (page ""), so it can't be confused with a line of dialogue.
 const ATTR = /^>\s*—\s*p\.\s*([^,]+?)\s*(?:,\s*(.*))?$/;
+
+/** Line starts in a thought that would end the quote or its section; stored with a Markdown backslash. */
+const SPECIAL = /^([ \t]*)(?=>|#|---|```|~~~)/gm;
+const ESCAPED = /^(\s*)\\(?=>|#|---|```|~~~)/;
+/** A comma separates page and speaker, so "12, 13" is stored as "12·13". */
+const normPage = (p: string) => oneLine(p).replace(/^p\.\s*/, "").replace(/\s*,\s*/g, "·");
 
 export function parseQuotes(section: string): Parsed<Quote> {
   type Draft = { start: number; end: number; lines: string[]; page: string; speaker: string; thought: string[]; closed: boolean };
@@ -220,12 +268,17 @@ export function parseQuotes(section: string): Parsed<Quote> {
       inQuote = true;
     } else {
       inQuote = false;
-      if (cur && line.trim() && !/^(#|---)/.test(line.trim())) { cur.thought.push(line.replace(/^내 생각:\s*/, "")); cur.end = i; }
+      if (!cur) return;
+      if (!line.trim()) { if (cur.thought.length) cur.thought.push(""); }
+      else if (!/^(#|---)/.test(line.trim())) {
+        cur.thought.push((cur.thought.length ? line : line.replace(/^내 생각:\s*/, "")).replace(ESCAPED, "$1"));
+        cur.end = i;
+      }
     }
   });
   const items = drafts.filter(d => d.page).map(d => ({
     raw: ls.slice(d.start, d.end + 1).join("\n"),
-    text: d.lines.join("\n").trim(), page: d.page, speaker: d.speaker, thought: d.thought.join("\n").trim(),
+    text: d.lines.join("\n").trim(), page: d.page === "?" ? "" : d.page, speaker: d.speaker, thought: d.thought.join("\n").trim(),
   }));
   items.sort((a, b) => pageNum(a.page) - pageNum(b.page));
   return { items, skipped: drafts.length - items.length };
@@ -233,9 +286,16 @@ export function parseQuotes(section: string): Parsed<Quote> {
 
 export function formatQuote(q: Omit<Quote, "raw">): string {
   const body = q.text.trim().split(/\r?\n/).map(l => `> ${l}`.trimEnd());
-  body.push(`> — p.${oneLine(q.page).replace(/^p\.\s*/, "")}${q.speaker ? `, ${q.speaker}` : ""}`);
-  if (q.thought.trim()) body.push("", `내 생각: ${q.thought.trim()}`);
+  body.push(`> — p.${normPage(q.page) || "?"}${q.speaker ? `, ${q.speaker}` : ""}`);
+  if (q.thought.trim()) body.push("", `내 생각: ${q.thought.trim().replace(SPECIAL, "$1\\")}`);
   return body.join("\n");
+}
+
+/** formatQuote for user input: throws if it would not read back the same. */
+export function encodeQuote(q: Omit<Quote, "raw">): string {
+  const page = normPage(q.page);
+  const want = { ...q, page: page === "?" ? "" : page, text: lines(q.text.trim()).map(l => l.trimEnd()).join("\n"), thought: lines(q.thought.trim()).map(l => l.trim() ? l : "").join("\n") };
+  return readable(formatQuote(want), parseQuotes, want, { text: "문장", page: "페이지", speaker: "말한 인물", thought: "내 생각" });
 }
 
 /** Template body for a new book note. */

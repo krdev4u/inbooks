@@ -3,16 +3,16 @@ import { Dashboard } from "./dashboard";
 import { Book, BookEvent, Character, Quote, Store } from "./data";
 import { BookModal, BookSuggest, CharacterModal, ConfirmModal, EventModal, QuoteModal, RelationModal, ReviewModal, TextModal } from "./modals";
 
-interface Settings { rootFolder: string }
-const DEFAULTS: Settings = { rootFolder: "InBooks" };
+interface Settings { rootFolder: string; /** avatar given to the last new character */ lastAvatar: string }
+const DEFAULTS: Settings = { rootFolder: "InBooks", lastAvatar: "" };
 
 export default class InBooksPlugin extends Plugin {
   settings: Settings = { ...DEFAULTS };
   store = new Store(this.app, () => this.settings.rootFolder);
 
   async onload() {
-    const { rootFolder } = { ...DEFAULTS, ...(await this.loadData()) }; // drops 0.2.0's per-device positions
-    this.settings = { rootFolder };
+    const { rootFolder, lastAvatar } = { ...DEFAULTS, ...(await this.loadData()) }; // drops 0.2.0's per-device positions
+    this.settings = { rootFolder, lastAvatar };
     this.addSettingTab(new InBooksSettings(this.app, this));
     this.registerMarkdownCodeBlockProcessor("inbooks", (_src, el, ctx) => ctx.addChild(new Dashboard(el, this, ctx.sourcePath)));
 
@@ -29,13 +29,13 @@ export default class InBooksPlugin extends Plugin {
       menu.addItem(i => i.setTitle("InBooks: 새 책 만들기").setIcon("book-plus").onClick(() => this.newBook(parent || "/")));
     }));
     this.addCommand({ id: "edit-book", name: "책 정보 편집 (저자·상태·날짜)", callback: () => this.withBook(b => this.editBook(b)) });
-    this.addCommand({ id: "open-book", name: "책 대시보드 열기", callback: () => this.withBook(b => this.app.workspace.getLeaf().openFile(b.file)) });
+    this.addCommand({ id: "open-book", name: "책 대시보드 열기", callback: () => this.pickBook(b => this.app.workspace.getLeaf().openFile(b.file)) });
     this.addCommand({ id: "add-character", name: "인물 추가", callback: () => this.withBook(b => this.addCharacter(b)) });
     this.addCommand({ id: "add-relation", name: "관계 추가", callback: () => this.withBook(b => this.addRelation(b)) });
     this.addCommand({ id: "add-event", name: "사건 추가", callback: () => this.withBook(b => this.addEvent(b)) });
-    this.addCommand({ id: "write-plot", name: "줄거리 쓰기", callback: () => this.withBook(async b => this.writePlot(b, (await this.store.load(b)).plot)) });
+    this.addCommand({ id: "write-plot", name: "줄거리 쓰기", callback: () => this.withBook(b => this.writePlot(b)) });
     this.addCommand({ id: "write-summary", name: "요약 쓰기", callback: () => this.withBook(b => this.writeSummary(b)) });
-    this.addCommand({ id: "write-review", name: "서평 쓰기", callback: () => this.withBook(async b => this.writeReview(b, (await this.store.load(b)).review)) });
+    this.addCommand({ id: "write-review", name: "서평 쓰기", callback: () => this.withBook(b => this.writeReview(b)) });
     this.addCommand({ id: "migrate-all", name: "이전 구조의 책 모두 변환 (책 = 노트 1개)", callback: () => this.migrateAll() });
     this.addCommand({ id: "add-quote", name: "명문장 저장", callback: () => this.withBook(b => this.addQuote(b)) });
     this.addCommand({
@@ -57,14 +57,20 @@ export default class InBooksPlugin extends Plugin {
     const run = (b: Book) => (b.legacy ? new Notice("이전 구조의 책입니다. 대시보드에서 ‘새 구조로 변환’을 먼저 누르세요.") : fn(b));
     const b = this.store.bookOf(this.app.workspace.getActiveFile());
     if (b) return run(b);
+    this.pickBook(run);
+  }
+  /** Always ask which book, even inside a book note. */
+  private pickBook(fn: (b: Book) => void) {
     const books = this.store.books();
     if (!books.length) return new Notice("먼저 ‘새 책 만들기’로 책을 만드세요.");
-    new BookSuggest(this.app, books, run).open();
+    new BookSuggest(this.app, books, fn).open();
   }
 
   newBook(parent?: string) { new BookModal(this.app, this.store, f => this.app.workspace.getLeaf().openFile(f), undefined, parent).open(); }
   editBook(b: Book) { new BookModal(this.app, this.store, () => {}, b).open(); }
-  addCharacter(b: Book) { new CharacterModal(this.app, this.store, b).open(); }
+  addCharacter(b: Book) {
+    new CharacterModal(this.app, this.store, b, undefined, this.settings.lastAvatar, id => { this.settings.lastAvatar = id; void this.saveSettings(); }).open();
+  }
   editCharacter(b: Book, c: Character) { new CharacterModal(this.app, this.store, b, c).open(); }
   async addRelation(b: Book, from?: string, to?: string) {
     const d = await this.store.load(b);
@@ -72,12 +78,14 @@ export default class InBooksPlugin extends Plugin {
     new RelationModal(this.app, this.store, b, d.chars.items, d.rels.items, from, to).open();
   }
   writeSummary(b: Book) {
-    new TextModal(this.app, `요약: ${b.title}`, "한두 줄로 이 책을 요약해 두세요.", b.summary, v => this.store.setSummary(b, v)).open();
+    new TextModal(this.app, `요약: ${b.title}`, "한두 줄로 이 책을 요약해 두세요.", b.summary, v => this.store.setSummary(b, v, b.summary)).open();
   }
-  writePlot(b: Book, plot: string) {
-    new TextModal(this.app, `줄거리: ${b.title}`, "줄거리 (마크다운)", plot, v => this.store.setPlot(b, v), true).open();
+  // plot and review are read again on opening, so the modal never starts from an outdated screen
+  async writePlot(b: Book) {
+    const { plot } = await this.store.load(b);
+    new TextModal(this.app, `줄거리: ${b.title}`, "줄거리 (마크다운)", plot, v => this.store.setPlot(b, v, plot), true).open();
   }
-  writeReview(b: Book, review: string) { new ReviewModal(this.app, this.store, b, b.rating, review).open(); }
+  async writeReview(b: Book) { const { review } = await this.store.load(b); new ReviewModal(this.app, this.store, b, b.rating, review).open(); }
   async addEvent(b: Book) { new EventModal(this.app, this.store, b, (await this.store.load(b)).chars.items).open(); }
   async editEvent(b: Book, e: BookEvent) { new EventModal(this.app, this.store, b, (await this.store.load(b)).chars.items, e).open(); }
   async addQuote(b: Book, text = "") { new QuoteModal(this.app, this.store, b, (await this.store.load(b)).chars.items, text).open(); }

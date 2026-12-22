@@ -1,5 +1,5 @@
 import cytoscape from "cytoscape";
-import { MarkdownRenderChild, MarkdownRenderer, Notice, Platform, debounce, setIcon } from "obsidian";
+import { MarkdownRenderChild, MarkdownRenderer, Menu, Notice, Platform, debounce, setIcon } from "obsidian";
 import { avatarUri } from "./avatars";
 import { Book, BookData, Character, Layout, REL_TYPES, Relation, STATUS } from "./data";
 import type InBooksPlugin from "./main";
@@ -25,6 +25,8 @@ const plain = (md: string) => md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_
 
 const relLabel = (r: Relation) => `${(REL_TYPES[r.type] ?? REL_TYPES.other).label}${r.note ? ` · ${r.note}` : ""}`;
 
+const contentKey = (md: string, frontmatter: object) => JSON.stringify(frontmatter) + md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+
 const iconButton = (el: HTMLElement, icon: string, label: string, cls = "clickable-icon") => {
   const b = el.createEl("button", { cls, attr: { "aria-label": label } });
   setIcon(b, icon);
@@ -39,11 +41,21 @@ export class Dashboard extends MarkdownRenderChild {
   private ro: ResizeObserver | null = null;
   private refresh = debounce(() => this.render(), 300, true);
 
+  /** What is on screen, without the layout, and the layouts this dashboard saved itself. */
+  private shown = "";
+  private ownLayouts = new Set<unknown>();
+
   constructor(el: HTMLElement, private plugin: InBooksPlugin, private sourcePath: string) { super(el); }
 
   onload() {
     // everything lives in this one note, so only its own changes matter
-    this.registerEvent(this.plugin.app.metadataCache.on("changed", f => { if (f.path === this.sourcePath) this.refresh(); }));
+    this.registerEvent(this.plugin.app.metadataCache.on("changed", (f, md, cache) => {
+      if (f.path !== this.sourcePath) return;
+      // Moving someone in the graph only saves the layout: redrawing would reset the zoom and close the info panel.
+      const { layout, ...rest } = cache.frontmatter ?? {};
+      if (this.ownLayouts.has(layout) && contentKey(md, rest) === this.shown) return;
+      this.refresh();
+    }));
     this.render();
   }
   onunload() { this.teardown(); }
@@ -58,7 +70,10 @@ export class Dashboard extends MarkdownRenderChild {
     const gen = ++this.gen;
     const book = this.book();
     const data = book && !book.legacy ? await this.plugin.store.load(book) : null;
+    const md = book ? await this.plugin.app.vault.cachedRead(book.file) : "";
     if (gen !== this.gen) return; // a newer render started meanwhile
+    const { layout: _, ...rest } = (book && this.plugin.app.metadataCache.getFileCache(book.file)?.frontmatter) ?? {};
+    this.shown = contentKey(md, rest);
     // Build off-DOM, then swap in one go so re-renders don't flicker.
     const el = createDiv();
     if (book?.legacy) this.legacy(el, book);
@@ -87,10 +102,14 @@ export class Dashboard extends MarkdownRenderChild {
     const head = el.createDiv("inbooks-header");
     const meta = head.createDiv("inbooks-meta");
     if (book.author) meta.createSpan({ text: book.author });
-    // tap the status to move it along: 독서중 → 완독 → 중단 → 독서중
-    const keys = Object.keys(STATUS), cur = STATUS[book.status] ? book.status : "reading";
-    const pill = meta.createEl("button", { cls: `inbooks-pill is-${cur}`, text: STATUS[cur], attr: { "aria-label": `상태: ${STATUS[cur]} (눌러서 변경)` } });
-    pill.onclick = () => this.run(this.plugin.store.setStatus(book, keys[(keys.indexOf(cur) + 1) % keys.length]));
+    const cur = STATUS[book.status] ? book.status : "reading";
+    const pill = meta.createEl("button", { cls: `inbooks-pill is-${cur}`, text: STATUS[cur], attr: { "aria-label": `상태: ${STATUS[cur]} (눌러서 변경)`, "aria-haspopup": "menu" } });
+    pill.onclick = () => {
+      const menu = new Menu(), at = pill.getBoundingClientRect(); // at the badge, so it also works from the keyboard
+      for (const [k, label] of Object.entries(STATUS))
+        menu.addItem(i => i.setTitle(label).setChecked(k === cur).onClick(() => { if (k !== cur) this.run(this.plugin.store.setStatus(book, k)); }));
+      menu.showAtPosition({ x: at.left, y: at.bottom + 4 }, pill.doc);
+    };
     const dates = [["출판", book.published], ["시작", book.started], ["완료", book.finished]].filter(([, d]) => d);
     if (dates.length) meta.createSpan({ cls: "inbooks-dates", text: dates.map(([k, d]) => `${k} ${d}`).join(" · ") });
     iconButton(meta, "pencil", "책 정보 편집 (저자·상태·날짜)").onclick = () => this.plugin.editBook(book);
@@ -117,10 +136,10 @@ export class Dashboard extends MarkdownRenderChild {
     const p = this.plugin;
     if (this.tab === "overview" || this.tab === "characters") act("user-plus", "인물", () => p.addCharacter(book));
     if (this.tab === "overview" || this.tab === "characters") act("link", "관계", () => p.addRelation(book));
-    if (this.tab === "plot") act("pencil", plot.trim() ? "줄거리 편집" : "줄거리 쓰기", () => p.writePlot(book, plot));
+    if (this.tab === "plot") act("pencil", plot.trim() ? "줄거리 편집" : "줄거리 쓰기", () => p.writePlot(book));
     if (this.tab === "events") act("flag", "사건", () => p.addEvent(book));
     if (this.tab === "quotes") act("quote", "명문장", () => p.addQuote(book));
-    if (this.tab === "review") act("pencil", review.trim() || book.rating ? "서평 편집" : "서평 쓰기", () => p.writeReview(book, review));
+    if (this.tab === "review") act("pencil", review.trim() || book.rating ? "서평 편집" : "서평 쓰기", () => p.writeReview(book));
 
     const panel = el.createDiv("inbooks-panel");
     if (this.tab === "overview") this.overview(panel, data);
@@ -159,7 +178,7 @@ export class Dashboard extends MarkdownRenderChild {
 
     const pl = this.section(panel, "줄거리", plot.trim() ? "plot" : null);
     if (plot.trim()) pl.createDiv({ cls: "inbooks-plot-preview", text: plain(plot) });
-    else pl.createEl("button", { cls: "inbooks-mini-empty", text: "＋ 줄거리 쓰기" }).onclick = () => p.writePlot(book, plot);
+    else pl.createEl("button", { cls: "inbooks-mini-empty", text: "＋ 줄거리 쓰기" }).onclick = () => p.writePlot(book);
 
     this.graph(this.section(panel, "관계도", "characters", "inbooks-graph-section"), book, chars, rels);
 
@@ -188,13 +207,13 @@ export class Dashboard extends MarkdownRenderChild {
     if (!quotes.length) qs.createEl("button", { cls: "inbooks-mini-empty", text: "＋ 명문장 저장" }).onclick = () => p.addQuote(book);
     for (const q of quotes) {
       const row = qs.createDiv("inbooks-mini-event inbooks-mini-quote");
-      row.createSpan({ cls: "inbooks-loc", text: `p.${q.page}` });
+      row.createSpan({ cls: "inbooks-loc", text: q.page ? `p.${q.page}` : "—" });
       row.createSpan({ cls: "inbooks-mini-title", text: plain(q.text) });
       if (q.speaker) row.createSpan({ cls: "inbooks-sub inbooks-mini-who", text: q.speaker });
     }
 
     const rv = this.section(panel, "서평", review.trim() || book.rating ? "review" : null);
-    if (!review.trim() && !book.rating) rv.createEl("button", { cls: "inbooks-mini-empty", text: "＋ 서평 쓰기" }).onclick = () => p.writeReview(book, review);
+    if (!review.trim() && !book.rating) rv.createEl("button", { cls: "inbooks-mini-empty", text: "＋ 서평 쓰기" }).onclick = () => p.writeReview(book);
     else {
       const row = rv.createDiv("inbooks-mini-event inbooks-mini-review");
       stars(row, book.rating, n => this.run(p.store.setRating(book, n === book.rating ? 0 : n)));
@@ -204,7 +223,7 @@ export class Dashboard extends MarkdownRenderChild {
 
   // ── 줄거리 ────────────────────────────────────────────
   private plot(panel: HTMLElement, book: Book, text: string) {
-    if (!text.trim()) return this.empty(panel, "book-open", "줄거리를 적어 두면 나중에 이야기를 빠르게 떠올릴 수 있습니다.", "줄거리 쓰기", () => this.plugin.writePlot(book, text));
+    if (!text.trim()) return this.empty(panel, "book-open", "줄거리를 적어 두면 나중에 이야기를 빠르게 떠올릴 수 있습니다.", "줄거리 쓰기", () => this.plugin.writePlot(book));
     MarkdownRenderer.render(this.plugin.app, text, panel.createDiv("inbooks-review-body"), this.sourcePath, this);
   }
 
@@ -289,6 +308,8 @@ export class Dashboard extends MarkdownRenderChild {
         const pos: Layout = {};
         cy.nodes().forEach(n => { pos[n.data("label")] = { x: Math.round(n.position("x")), y: Math.round(n.position("y")) }; });
         Object.assign(saved, pos);
+        book.layout = { ...saved }; // not redrawn, so keep this copy current (renaming a character writes it back)
+        this.ownLayouts.add(JSON.stringify(saved));
         this.run(store.saveLayout(book, saved));
       };
       // Deterministic: start from a circle in story order (no randomness), so the same data always gives the same picture.
@@ -471,7 +492,7 @@ export class Dashboard extends MarkdownRenderChild {
       const card = list.createEl("figure", "inbooks-quote");
       card.createEl("blockquote", { text: q.text });
       const cap = card.createEl("figcaption");
-      cap.createSpan({ cls: "inbooks-loc", text: `p.${q.page}` });
+      cap.createSpan({ cls: "inbooks-loc", text: q.page ? `p.${q.page}` : "—" });
       if (q.speaker) cap.createSpan({ text: q.speaker });
       this.editDelete(cap.createDiv("inbooks-item-actions"), () => this.plugin.editQuote(book, q),
         "이 명문장을 삭제할까요?", () => this.plugin.store.deleteQuote(book, q));
@@ -481,7 +502,7 @@ export class Dashboard extends MarkdownRenderChild {
 
   // ── 서평 ──────────────────────────────────────────────
   private review(panel: HTMLElement, book: Book, text: string) {
-    if (!text.trim() && !book.rating) return this.empty(panel, "pencil", "다 읽었다면 별점과 서평을 남겨 보세요.", "서평 쓰기", () => this.plugin.writeReview(book, text));
+    if (!text.trim() && !book.rating) return this.empty(panel, "pencil", "다 읽었다면 별점과 서평을 남겨 보세요.", "서평 쓰기", () => this.plugin.writeReview(book));
     const box = panel.createDiv("inbooks-review");
     const top = box.createDiv("inbooks-review-score");
     stars(top, book.rating, n => this.run(this.plugin.store.setRating(book, n === book.rating ? 0 : n)));

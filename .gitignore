@@ -1,4 +1,4 @@
 node_modules/
 main.js
-test/.out.js
+test/.out/
 dist/
