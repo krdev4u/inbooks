@@ -1,7 +1,7 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile, setIcon } from "obsidian";
 import { AGES, Age, GENDERS, Gender, VARIANTS, avatarId, avatarUri, parseAvatarId } from "./avatars";
-import { Book, BookInfo, Character, REL_TYPES, STATUS, Store } from "./data";
-import { BAD_NAME } from "./parse";
+import { Book, BookEvent, BookInfo, Character, Quote, REL_TYPES, Relation, STATUS, Store } from "./data";
+import { BAD_FILE, BAD_NAME } from "./parse";
 
 /** Base form: subclasses fill `fields`, implement submit(); errors are shown and keep the modal open. */
 abstract class Form extends Modal {
@@ -36,9 +36,9 @@ abstract class Form extends Modal {
   }
 }
 
-const checkName = (n: string, what: string) => {
+const checkName = (n: string, what: string, bad: RegExp, chars: string) => {
   if (!n) throw new Error(`${what}을(를) 입력하세요.`);
-  if (BAD_NAME.test(n)) throw new Error(`${what}에 다음 문자는 쓸 수 없습니다: \\ / : * ? " < > | # ^ [ ]`);
+  if (bad.test(n)) throw new Error(`${what}에 다음 문자는 쓸 수 없습니다: ${chars}`);
 };
 
 const DATES = [["published", "출판일"], ["started", "독서 시작일"], ["finished", "완료일"]] as const;
@@ -65,7 +65,7 @@ export class BookModal extends Form {
     const { started, finished } = this.info;
     if (started && finished && finished < started) throw new Error("완료일이 독서 시작일보다 빠릅니다.");
     if (this.book) { await this.store.setInfo(this.book, this.info); return; }
-    checkName(this.title, "제목");
+    checkName(this.title, "제목", BAD_FILE, `\\ / : * ? " < > | # ^ [ ]`);
     this.done(await this.store.createBook(this.title, this.info, this.parent));
   }
 }
@@ -74,7 +74,7 @@ export class CharacterModal extends Form {
   name: string; aliases: string; summary: string; firstPage: string; g: Gender; a: Age; v: number;
   private gallery!: HTMLElement;
 
-  constructor(app: App, private store: Store, private book: Book, private existing?: Character) {
+  constructor(app: App, private store: Store, private book: Book, private existing?: Character, private done = () => {}) {
     super(app, existing ? `인물 편집: ${existing.name}` : "인물 추가");
     const av = parseAvatarId(existing?.avatar);
     this.name = existing?.name ?? "";
@@ -116,13 +116,13 @@ export class CharacterModal extends Form {
   }
 
   async submit() {
-    checkName(this.name, "이름");
+    checkName(this.name, "이름", BAD_NAME, `\\ / : * ? " < > | # ^ [ ] ( ) ↔ , %`);
     await this.store.saveCharacter(this.book, {
       name: this.name,
       aliases: this.aliases.split(",").map(s => s.trim()).filter(Boolean),
-      avatar: avatarId(this.g, this.a, this.v), gender: this.g, age: this.a,
-      summary: this.summary, firstPage: this.firstPage,
+      avatar: avatarId(this.g, this.a, this.v), summary: this.summary, firstPage: this.firstPage,
     }, this.existing);
+    this.done();
   }
 }
 
@@ -138,28 +138,26 @@ export function stars(el: HTMLElement, value: number, pick: (n: number) => void)
   return row;
 }
 
-const charOpts = (cs: Character[]) => Object.fromEntries(cs.map(c => [c.file.path, c.name]));
+const charOpts = (cs: Character[]) => Object.fromEntries(cs.map(c => [c.name, c.name]));
 
 export class RelationModal extends Form {
   from: string; to: string; type = "friend"; note = "";
   private hint!: HTMLElement;
-  constructor(app: App, private store: Store, private chars: Character[], from?: Character, to?: Character) {
+  constructor(app: App, private store: Store, private book: Book, private chars: Character[], private rels: Relation[], from?: string, to?: string) {
     super(app, "관계 설정");
-    this.from = (from ?? chars[0])?.file.path ?? "";
-    this.to = (to ?? chars.find(c => c.file.path !== this.from))?.file.path ?? "";
+    this.from = from ?? chars[0]?.name ?? "";
+    this.to = to ?? chars.find(c => c.name !== this.from)?.name ?? "";
     // Opening on an existing pair edits that relation.
-    const cur = this.existing()[0]?.rel;
-    if (cur) { this.type = REL_TYPES[cur.type] ? cur.type : "other"; this.note = cur.note ?? ""; }
+    const cur = this.existing();
+    if (cur) { this.type = cur.type; this.note = cur.note; }
   }
-  private pair() { return [this.from, this.to].map(p => this.chars.find(c => c.file.path === p)); }
   private existing() {
-    const [a, b] = this.pair();
-    return a && b && a !== b ? this.store.between(a, b) : [];
+    const { from: a, to: b } = this;
+    return a !== b ? this.rels.find(r => (r.a === a && r.b === b) || (r.a === b && r.b === a)) : undefined;
   }
   private updateHint() {
     const cur = this.existing();
-    const label = (r: { type: string; note?: string }) => `${(REL_TYPES[r.type] ?? REL_TYPES.other).label}${r.note ? ` · ${r.note}` : ""}`;
-    this.hint.setText(cur.length ? `이미 ‘${cur.map(x => label(x.rel)).join(", ")}’ 관계가 있습니다. 저장하면 이 관계로 바뀝니다 (두 인물 사이 관계는 1개).` : "");
+    this.hint.setText(cur ? `이미 ‘${REL_TYPES[cur.type].label}${cur.note ? ` · ${cur.note}` : ""}’ 관계가 있습니다. 저장하면 이 관계로 바뀝니다 (두 인물 사이 관계는 1개).` : "");
   }
   fields(el: HTMLElement) {
     this.select(el, "인물 A", charOpts(this.chars), this.from, v => { this.from = v; this.updateHint(); });
@@ -170,10 +168,9 @@ export class RelationModal extends Form {
     this.updateHint();
   }
   async submit() {
-    const [a, b] = this.pair();
-    if (!a || !b) throw new Error("인물을 선택하세요.");
-    if (a === b) throw new Error("서로 다른 두 인물을 선택하세요.");
-    await this.store.setRelation(a, b, this.type, this.note);
+    if (!this.from || !this.to) throw new Error("인물을 선택하세요.");
+    if (this.from === this.to) throw new Error("서로 다른 두 인물을 선택하세요.");
+    await this.store.setRelation(this.book, this.from, this.to, this.type, this.note);
   }
 }
 
@@ -184,39 +181,52 @@ function charChips(el: HTMLElement, chars: Character[], picked: Set<string>) {
     const b = row.createEl("button", { cls: "inbooks-chip" });
     b.createEl("img", { attr: { src: avatarUri(c.avatar), alt: "" } });
     b.createSpan({ text: c.name });
+    b.toggleClass("is-active", picked.has(c.name));
     b.onclick = () => { picked.has(c.name) ? picked.delete(c.name) : picked.add(c.name); b.toggleClass("is-active", picked.has(c.name)); };
   }
 }
 
 export class EventModal extends Form {
-  loc = ""; title = ""; desc = ""; key = false; picked = new Set<string>();
-  constructor(app: App, private store: Store, private book: Book, private chars: Character[]) { super(app, "사건 추가"); }
+  loc: string; title: string; desc: string; key: boolean; picked: Set<string>;
+  constructor(app: App, private store: Store, private book: Book, private chars: Character[], private old?: BookEvent) {
+    super(app, old ? "사건 편집" : "사건 추가");
+    this.loc = old?.loc ?? ""; this.title = old?.title ?? ""; this.desc = old?.desc ?? ""; this.key = old?.key ?? false;
+    this.picked = new Set(old?.people ?? []);
+  }
   fields(el: HTMLElement) {
-    this.text(el, "페이지 / 챕터", "", v => (this.loc = v.trim()));
-    this.text(el, "제목", "", v => (this.title = v.trim()));
-    new Setting(el).setName("핵심 사건 ★").addToggle(t => t.onChange(v => (this.key = v)));
-    this.text(el, "설명", "", v => (this.desc = v), true);
+    this.text(el, "페이지 / 챕터", this.loc, v => (this.loc = v.trim()));
+    this.text(el, "제목", this.title, v => (this.title = v.trim()));
+    new Setting(el).setName("핵심 사건 ★").addToggle(t => t.setValue(this.key).onChange(v => (this.key = v)));
+    this.text(el, "설명", this.desc, v => (this.desc = v), true);
     if (this.chars.length) { el.createDiv({ cls: "inbooks-label", text: "관련 인물" }); charChips(el, this.chars, this.picked); }
   }
   async submit() {
     if (!this.title) throw new Error("제목을 입력하세요.");
-    await this.store.addEvent(this.book, { loc: this.loc, key: this.key, title: this.title, desc: this.desc, links: [...this.picked] });
+    // keep people that are no longer characters (typed by hand) in their original order
+    const people = [...this.picked].sort((a, b) => this.order(a) - this.order(b));
+    await this.store.saveEvent(this.book, { loc: this.loc, key: this.key, title: this.title, desc: this.desc, people }, this.old);
   }
+  private order(n: string) { const i = this.chars.findIndex(c => c.name === n); return i < 0 ? -1 : i; }
 }
 
 export class QuoteModal extends Form {
-  page = ""; speaker = ""; thought = "";
-  constructor(app: App, private store: Store, private book: Book, private chars: Character[], private quote = "") { super(app, "명문장 저장"); }
+  text_: string; page: string; speaker: string; thought: string;
+  constructor(app: App, private store: Store, private book: Book, private chars: Character[], quote = "", private old?: Quote) {
+    super(app, old ? "명문장 편집" : "명문장 저장");
+    this.text_ = old?.text ?? quote; this.page = old?.page ?? ""; this.speaker = old?.speaker ?? ""; this.thought = old?.thought ?? "";
+  }
   fields(el: HTMLElement) {
-    this.text(el, "문장", this.quote, v => (this.quote = v), true);
-    this.text(el, "페이지", "", v => (this.page = v.trim()));
-    this.select(el, "말한 인물 (선택)", { "": "—", ...Object.fromEntries(this.chars.map(c => [c.name, c.name])) }, "", v => (this.speaker = v));
-    this.text(el, "내 생각 (선택)", "", v => (this.thought = v), true);
+    this.text(el, "문장", this.text_, v => (this.text_ = v), true);
+    this.text(el, "페이지", this.page, v => (this.page = v.trim()));
+    const names = this.chars.map(c => c.name);
+    if (this.speaker && !names.includes(this.speaker)) names.push(this.speaker);
+    this.select(el, "말한 인물 (선택)", { "": "—", ...Object.fromEntries(names.map(n => [n, n])) }, this.speaker, v => (this.speaker = v));
+    this.text(el, "내 생각 (선택)", this.thought, v => (this.thought = v), true);
   }
   async submit() {
-    if (!this.quote.trim()) throw new Error("문장을 입력하세요.");
+    if (!this.text_.trim()) throw new Error("문장을 입력하세요.");
     if (!this.page) throw new Error("페이지를 입력하세요.");
-    await this.store.addQuote(this.book, { text: this.quote, page: this.page, speaker: this.speaker, thought: this.thought });
+    await this.store.saveQuote(this.book, { text: this.text_, page: this.page, speaker: this.speaker, thought: this.thought }, this.old);
   }
 }
 
@@ -248,13 +258,13 @@ export class TextModal extends Form {
 }
 
 export class ConfirmModal extends Modal {
-  constructor(app: App, private msg: string, private ok: () => void) { super(app); }
+  constructor(app: App, private msg: string, private ok: () => void, private okText = "삭제") { super(app); }
   onOpen() {
     this.titleEl.setText("확인");
     this.contentEl.createEl("p", { text: this.msg });
     new Setting(this.contentEl)
       .addButton(b => b.setButtonText("취소").onClick(() => this.close()))
-      .addButton(b => b.setButtonText("삭제").setWarning().onClick(() => { this.close(); this.ok(); }));
+      .addButton(b => b.setButtonText(this.okText).setWarning().onClick(() => { this.close(); this.ok(); }));
   }
   onClose() { this.contentEl.empty(); }
 }

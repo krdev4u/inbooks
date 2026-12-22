@@ -1,84 +1,242 @@
-// Pure parsers/formatters for events.md and quotes.md (no obsidian import, so they are testable in node).
+// Pure parsing/formatting of a book note (no obsidian import, so it is testable in node).
+//
+// A book is one markdown note:
+//   ---frontmatter---
+//   ```inbooks```            dashboard
+//   ## 줄거리 / ## 인물 / ## 관계 / ## 사건 / ## 명문장 / ## 서평
+// Every list item keeps its raw text so edits replace exactly that text and nothing else.
 
-export interface BookEvent { loc: string; key: boolean; title: string; rest: string; links: string[] }
-export interface Quote { text: string; page: string; speaker: string; thought: string }
+export const SECTIONS = ["줄거리", "인물", "관계", "사건", "명문장", "서평"] as const;
+export type Section = (typeof SECTIONS)[number];
+
+export interface Item { raw: string }
+export interface Character extends Item { name: string; aliases: string[]; firstPage: string; summary: string; avatar: string }
+export interface Relation extends Item { a: string; b: string; type: string; note: string }
+export interface BookEvent extends Item { loc: string; key: boolean; title: string; desc: string; people: string[] }
+export interface Quote extends Item { text: string; page: string; speaker: string; thought: string }
 export interface Parsed<T> { items: T[]; skipped: number }
+
+export const REL_TYPES: Record<string, { label: string; color: string }> = {
+  family: { label: "가족", color: "#e67e22" },
+  lover: { label: "연인/배우자", color: "#e84393" },
+  friend: { label: "친구", color: "#27ae60" },
+  colleague: { label: "동료", color: "#2980b9" },
+  master: { label: "주종", color: "#8e44ad" },
+  rival: { label: "라이벌", color: "#d4ac0d" },
+  enemy: { label: "적대", color: "#c0392b" },
+  other: { label: "기타", color: "#7f8c8d" },
+};
+
+/** Not allowed in a book title (it becomes a file name). */
+export const BAD_FILE = /[\\/:*?"<>|#^[\]]/;
+/** Not allowed in a character name (would break the 인물/관계/사건 line formats). */
+export const BAD_NAME = /[\\/:*?"<>|#^[\]()↔,%]/;
 
 const LINK = /\[\[([^\]|#]+)[^\]]*\]\]/g;
 export const linksIn = (s: string) => [...s.matchAll(LINK)].map(m => m[1].trim());
+export const oneLine = (s: string) => s.replace(/\s*\r?\n\s*/g, " ").trim();
 
 /** First number in a location like "p.85" or "3장"; unknown locations sort last. */
 export function pageNum(loc: string): number {
   const m = loc.match(/\d+/);
   return m ? Number(m[0]) : Infinity;
 }
-
 /** "85" -> "p.85"; anything else (e.g. "3장") is kept as typed. */
 export const normLoc = (loc: string) => (/^\d+$/.test(loc.trim()) ? `p.${loc.trim()}` : oneLine(loc));
-export const oneLine = (s: string) => s.replace(/\s*\r?\n\s*/g, " ").trim();
 
-// - p.85 ★ **title** — rest with [[links]]
+// ── sections ─────────────────────────────────────────
+
+const lines = (md: string) => md.split(/\r?\n/);
+
+/** [start, end) line range of a section's content (after its heading), or null. Headings inside code fences don't count. */
+function sectionRange(ls: string[], name: string): [number, number] | null {
+  let fence = false, start = -1;
+  for (let i = 0; i < ls.length; i++) {
+    if (/^\s*(```|~~~)/.test(ls[i])) fence = !fence;
+    if (fence) continue;
+    const h = ls[i].match(/^##\s+(.+?)\s*$/);
+    if (!h) continue;
+    if (start >= 0) return [start, i];
+    if (h[1] === name) start = i + 1;
+  }
+  return start >= 0 ? [start, ls.length] : null;
+}
+
+export function getSection(md: string, name: Section): string {
+  const ls = lines(md), r = sectionRange(ls, name);
+  return r ? ls.slice(r[0], r[1]).join("\n").trim() : "";
+}
+
+/** Make sure `## name` exists (inserted in SECTIONS order) and return the lines plus its range. */
+function ensureSection(md: string, name: Section): { ls: string[]; r: [number, number] } {
+  let ls = lines(md);
+  let r = sectionRange(ls, name);
+  if (r) return { ls, r };
+  const later = SECTIONS.slice(SECTIONS.indexOf(name) + 1).map(n => sectionRange(ls, n)).find(Boolean);
+  const at = later ? later[0] - 1 : ls.length;
+  const before = ls.slice(0, at), after = ls.slice(at);
+  while (before.length && !before[before.length - 1].trim()) before.pop();
+  ls = [...before, "", `## ${name}`, "", ...after];
+  r = sectionRange(ls, name)!;
+  return { ls, r };
+}
+
+/** Put `body` back as the section content: one blank line after the heading and before the next one; only the section's own blank runs are collapsed. */
+function rebuild(ls: string[], r: [number, number], body: string[]): string {
+  const out: string[] = [];
+  for (const l of body) if (l.trim() || (out.length && out[out.length - 1].trim())) out.push(l);
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  const after = ls.slice(r[1]);
+  const res = [...ls.slice(0, r[0]), ""];
+  if (out.length) res.push(...out, "");
+  return [...res, ...after].join("\n");
+}
+
+export function setSection(md: string, name: Section, content: string): string {
+  const { ls, r } = ensureSection(md, name);
+  return rebuild(ls, r, content.trim() ? lines(content.trim()) : []);
+}
+
+export function appendItem(md: string, name: Section, raw: string, blankBetween = false): string {
+  const { ls, r } = ensureSection(md, name);
+  const body = ls.slice(r[0], r[1]);
+  while (body.length && !body[body.length - 1].trim()) body.pop();
+  while (body.length && !body[0].trim()) body.shift();
+  if (body.length && blankBetween) body.push("");
+  body.push(...lines(raw));
+  return rebuild(ls, r, body);
+}
+
+/** Replace (or delete with null) the exact raw text of one item in a section. Returns null if it is no longer there. */
+export function replaceItem(md: string, name: Section, raw: string, next: string | null): string | null {
+  const ls = lines(md), r = sectionRange(ls, name);
+  if (!r) return null;
+  const want = lines(raw), body = ls.slice(r[0], r[1]);
+  const at = body.findIndex((_, i) => want.every((w, j) => body[i + j] === w));
+  if (at < 0) return null;
+  let n = want.length;
+  if (next === null && !body[at + n]?.trim() && (at === 0 || !body[at - 1]?.trim())) n++; // don't leave a double blank line
+  body.splice(at, n, ...(next === null ? [] : lines(next)));
+  return rebuild(ls, r, body);
+}
+
+// ── 인물 ─────────────────────────────────────────────
+// - **한서윤** (서윤, 윤) p.3 — 소개 %%female-young-01%%
+const CHAR = /^\s*[-*]\s+\*\*(.+?)\*\*\s*(?:\(([^)]*)\))?\s*(?:p\.\s*(\S+))?\s*(?:—\s*(.*?))?\s*(?:%%\s*([\w-]+)\s*%%)?\s*$/;
+
+export function parseCharacters(section: string): Parsed<Character> {
+  const items: Character[] = [];
+  let skipped = 0;
+  for (const line of lines(section)) {
+    if (!/^\s*[-*]\s+/.test(line)) continue;
+    const m = line.match(CHAR);
+    if (!m) { skipped++; continue; }
+    items.push({
+      raw: line, name: m[1].trim(), aliases: (m[2] ?? "").split(",").map(s => s.trim()).filter(Boolean),
+      firstPage: m[3] ?? "", summary: (m[4] ?? "").trim(), avatar: m[5] ? `builtin:${m[5]}` : "",
+    });
+  }
+  return { items, skipped };
+}
+
+export function formatCharacter(c: Omit<Character, "raw">): string {
+  const parts = [`- **${c.name}**`];
+  if (c.aliases.length) parts.push(`(${c.aliases.join(", ")})`);
+  if (c.firstPage) parts.push(`p.${oneLine(c.firstPage).replace(/^p\.\s*/, "")}`);
+  if (c.summary) parts.push(`— ${oneLine(c.summary).replace(/%%/g, "")}`);
+  if (c.avatar) parts.push(`%%${c.avatar.replace(/^builtin:/, "")}%%`);
+  return parts.join(" ");
+}
+
+// ── 관계 ─────────────────────────────────────────────
+// - 한서윤 ↔ 강도윤: 연인/배우자 (첫사랑)
+const REL = /^\s*[-*]\s+(.+?)\s*↔\s*(.+?)\s*:\s*([^(]+?)\s*(?:\((.*)\))?\s*$/;
+
+export function parseRelations(section: string): Parsed<Relation> {
+  const items: Relation[] = [];
+  let skipped = 0;
+  for (const line of lines(section)) {
+    if (!/^\s*[-*]\s+/.test(line)) continue;
+    const m = line.match(REL);
+    if (!m) { skipped++; continue; }
+    const type = Object.keys(REL_TYPES).find(k => REL_TYPES[k].label === m[3].trim()) ?? "other";
+    items.push({ raw: line, a: m[1], b: m[2], type, note: (m[4] ?? "").trim() });
+  }
+  return { items, skipped };
+}
+
+export const formatRelation = (r: Omit<Relation, "raw">) =>
+  `- ${r.a} ↔ ${r.b}: ${(REL_TYPES[r.type] ?? REL_TYPES.other).label}${r.note ? ` (${oneLine(r.note)})` : ""}`;
+
+// ── 사건 ─────────────────────────────────────────────
+// - p.45 ★ **재개발 통보** — 설명 (인물: 박 사장, 정옥)
 const EVENT = /^\s*[-*]\s+(.*?)\s*(★\s*)?\*\*(.+?)\*\*\s*(?:—\s*(.*))?$/;
+const PEOPLE = /\s*\(인물:\s*([^)]*)\)\s*$/;
 
-export function parseEvents(md: string): Parsed<BookEvent> {
+export function parseEvents(section: string): Parsed<BookEvent> {
   const items: BookEvent[] = [];
   let skipped = 0;
-  for (const line of md.split(/\r?\n/)) {
+  for (const line of lines(section)) {
     if (!/^\s*[-*]\s+/.test(line)) continue;
     const m = line.match(EVENT);
     if (!m) { skipped++; continue; }
-    const rest = (m[4] ?? "").trim();
-    items.push({ loc: m[1].trim(), key: !!m[2], title: m[3].trim(), rest, links: linksIn(rest) });
+    let rest = (m[4] ?? "").trim();
+    const p = rest.match(PEOPLE);
+    const people = p ? p[1].split(",").map(s => s.trim()).filter(Boolean) : linksIn(rest);
+    if (p) rest = rest.replace(PEOPLE, "").trim();
+    items.push({ raw: line, loc: m[1].trim(), key: !!m[2], title: m[3].trim(), desc: rest, people });
   }
   items.sort((a, b) => pageNum(a.loc) - pageNum(b.loc));
   return { items, skipped };
 }
 
-export function formatEvent(e: { loc: string; key: boolean; title: string; desc: string; links: string[] }): string {
-  const rest = [oneLine(e.desc), ...e.links.map(l => `[[${l}]]`)].filter(Boolean).join(" ");
+export function formatEvent(e: Omit<BookEvent, "raw">): string {
   const head = [normLoc(e.loc), e.key ? "★" : "", `**${oneLine(e.title).replace(/\*\*/g, "")}**`].filter(Boolean).join(" ");
+  const rest = [oneLine(e.desc), e.people.length ? `(인물: ${e.people.join(", ")})` : ""].filter(Boolean).join(" ");
   return `- ${head}${rest ? ` — ${rest}` : ""}`;
 }
 
-// > text...
-// > — p.312, [[speaker]]
+// ── 명문장 ───────────────────────────────────────────
+// > 문장
+// > — p.58, 정옥
 // 내 생각: ...
 const ATTR = /^>\s*—\s*p\.\s*([^,]+?)\s*(?:,\s*(.*))?$/;
 
-export function parseQuotes(md: string): Parsed<Quote> {
-  type Draft = { lines: string[]; page: string; speaker: string; thought: string[]; closed: boolean };
-  const drafts: Draft[] = [];
-  let cur: Draft | null = null;
-  let inQuote = false;
-  for (const line of md.split(/\r?\n/)) {
+export function parseQuotes(section: string): Parsed<Quote> {
+  type Draft = { start: number; end: number; lines: string[]; page: string; speaker: string; thought: string[]; closed: boolean };
+  const ls = lines(section), drafts: Draft[] = [];
+  let cur: Draft | null = null, inQuote = false;
+  ls.forEach((line, i) => {
     if (line.startsWith(">")) {
-      if (!inQuote || !cur || cur.closed) drafts.push((cur = { lines: [], page: "", speaker: "", thought: [], closed: false }));
+      if (!inQuote || !cur || cur.closed) drafts.push((cur = { start: i, end: i, lines: [], page: "", speaker: "", thought: [], closed: false }));
       const a = line.match(ATTR);
       if (a) {
         cur.page = a[1];
-        const who = a[2] ?? "";
-        cur.speaker = linksIn(who)[0] ?? who.trim();
+        const who = (a[2] ?? "").trim();
+        cur.speaker = linksIn(who)[0] ?? who;
         cur.closed = true;
       } else cur.lines.push(line.replace(/^>\s?/, ""));
+      cur.end = i;
       inQuote = true;
     } else {
       inQuote = false;
-      if (cur && line.trim() && !/^(#|---)/.test(line.trim())) cur.thought.push(line.replace(/^내 생각:\s*/, ""));
+      if (cur && line.trim() && !/^(#|---)/.test(line.trim())) { cur.thought.push(line.replace(/^내 생각:\s*/, "")); cur.end = i; }
     }
-  }
+  });
   const items = drafts.filter(d => d.page).map(d => ({
+    raw: ls.slice(d.start, d.end + 1).join("\n"),
     text: d.lines.join("\n").trim(), page: d.page, speaker: d.speaker, thought: d.thought.join("\n").trim(),
   }));
   items.sort((a, b) => pageNum(a.page) - pageNum(b.page));
   return { items, skipped: drafts.length - items.length };
 }
 
-export function formatQuote(q: Quote): string {
+export function formatQuote(q: Omit<Quote, "raw">): string {
   const body = q.text.trim().split(/\r?\n/).map(l => `> ${l}`.trimEnd());
-  body.push(`> — p.${oneLine(q.page)}${q.speaker ? `, [[${q.speaker}]]` : ""}`);
+  body.push(`> — p.${oneLine(q.page).replace(/^p\.\s*/, "")}${q.speaker ? `, ${q.speaker}` : ""}`);
   if (q.thought.trim()) body.push("", `내 생각: ${q.thought.trim()}`);
   return body.join("\n");
 }
 
-/** Characters not allowed in file names / wiki links. */
-export const BAD_NAME = /[\\/:*?"<>|#^[\]]/;
+/** Template body for a new book note. */
+export const NEW_BOOK_BODY = ["```inbooks", "```", "", ...SECTIONS.flatMap(s => [`## ${s}`, ""])].join("\n");
