@@ -1,6 +1,7 @@
 // Built-in avatars, drawn in code (own work, no third-party license). id: "builtin:<gender>-<age>-0<variant>"
+// 남/여 are drawn faces; 존재 ("other") is a non-human being shown as a face emoji (age × variant just picks one of 30).
 
-export const GENDERS = [["male", "남"], ["female", "여"], ["other", "기타"]] as const;
+export const GENDERS = [["male", "남"], ["female", "여"], ["other", "존재"]] as const;
 export const AGES = [["child", "어린이"], ["teen", "청소년"], ["young", "청년"], ["middle", "중년"], ["senior", "노년"]] as const;
 export type Gender = (typeof GENDERS)[number][0];
 export type Age = (typeof AGES)[number][0];
@@ -28,7 +29,7 @@ const HAIR = ["#2b2220", "#5a3825", "#8a5a32", "#c99a5b", "#a8452c", "#e4c78c", 
 const GRAY = ["#d9d9d9", "#bdbdbd", "#efefef"];
 
 // Six looks per gender. Variants 1–3 keep the skin/hair mood of the original three avatars.
-const LOOKS: Record<Gender, Look[]> = {
+const LOOKS: Record<Exclude<Gender, "other">, Look[]> = {
   male: [
     { hair: "part", hc: 0, skin: 1, cloth: "collar", color: "#4f6d9a" },
     { hair: "crop", hc: 2, skin: 2, cloth: "tee", color: "#3f7f74" },
@@ -45,17 +46,27 @@ const LOOKS: Record<Gender, Look[]> = {
     { hair: "bun", hc: 0, skin: 2, cloth: "hoodie", color: "#5aa58a", acc: ["glasses"] },
     { hair: "wavy", hc: 5, skin: 3, cloth: "dress", color: "#e0a03c", acc: ["headband"], extra: "#e84a5f" },
   ],
-  other: [
-    { hair: "bob", hc: 1, skin: 1, cloth: "tee", color: "#5f9e86" },
-    { hair: "crop", hc: 2, skin: 2, cloth: "hoodie", color: "#c7a24a", acc: ["earrings"] },
-    { hair: "curly", hc: 0, skin: 4, cloth: "sweater", color: "#6d8fb5", acc: ["earrings"] },
-    { hair: "undercut", hc: 6, skin: 0, cloth: "collar", color: "#4a4a6a" },
-    { hair: "beanie", hc: 1, skin: 2, cloth: "hoodie", color: "#7a9a6a", extra: "#d0663f" },
-    { hair: "longM", hc: 3, skin: 3, cloth: "suit", color: "#4b5563", acc: ["glasses"] },
-  ],
 };
 
 const SENIOR_HAIR: Partial<Record<Hair, Hair>> = { long: "bun", ponytail: "perm", curlyLong: "perm", wavy: "perm", longM: "part", spiky: "crop", undercut: "crop" };
+
+/** 존재: the being's strongest trait as a face — 6 per row (기쁨 · 분노 · 슬픔/두려움 · 생각/냉소 · 신비/기묘), 30 in all. */
+export const BEINGS = [
+  "😀", "😊", "😂", "🥰", "😎", "🤩",
+  "😠", "😡", "🤬", "😤", "😈", "👿",
+  "😢", "😭", "😱", "😨", "😰", "🥺",
+  "🤔", "🧐", "🤨", "😏", "🙄", "😶",
+  "😇", "👻", "💀", "🤡", "🤖", "👽",
+];
+const BEING_BG = [["#fff8d6", "#ffe38a"], ["#ffe1dc", "#ff9f8f"], ["#e0efff", "#9cc4f0"], ["#ecebe6", "#c9c5b8"], ["#efe6ff", "#c2a8f0"]];
+
+function beingSvg(a: Age, v: number) {
+  const row = AGES.findIndex(x => x[0] === a);
+  const [c1, c2] = BEING_BG[row];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><radialGradient id="b" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></radialGradient></defs>`
+    + `<circle cx="32" cy="32" r="32" fill="url(#b)"/>`
+    + `<text x="32" y="34" font-size="36" text-anchor="middle" dominant-baseline="central" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">${BEINGS[row * VARIANTS + v]}</text></svg>`;
+}
 
 const f = (n: number) => +n.toFixed(1);
 function mix(a: string, b: string, t: number) {
@@ -66,6 +77,7 @@ function mix(a: string, b: string, t: number) {
 
 export function avatarSvg(id: unknown): string {
   const { g, a, v } = parseAvatarId(id);
+  if (g === "other") return beingSvg(a, v);
   const look = LOOKS[g][v];
   const child = a === "child", teen = a === "teen", young = child || teen, senior = a === "senior", middle = a === "middle";
   const acc = new Set(look.acc ?? []);

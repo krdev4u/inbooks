@@ -143,6 +143,9 @@ button.inbooks-person { height: auto; border: none; box-shadow: none; cursor: po
 .inbooks-toggles button { padding: 4px 12px; height: auto; border-radius: 999px; font-size: var(--font-ui-small); }
 .inbooks-toggles button.is-active, .inbooks-chip.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
 .inbooks-gallery { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.inbooks-gallery.is-beings { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.inbooks-gallery.is-beings .inbooks-avatar-pick { width: auto; height: auto; aspect-ratio: 1; }
+.inbooks-gallery.is-beings .inbooks-avatar-pick img { width: 100%; height: 100%; }
 .inbooks-avatar-pick { width: 72px; height: 72px; padding: 3px; border-radius: 50%; border: 3px solid transparent; background: none; box-shadow: none; }
 .inbooks-avatar-pick:hover { border-color: var(--background-modifier-border-hover); }
 .inbooks-avatar-pick.is-active { border-color: var(--interactive-accent); }

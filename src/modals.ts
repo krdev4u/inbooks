@@ -1,5 +1,5 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile, setIcon } from "obsidian";
-import { AGES, Age, GENDERS, Gender, VARIANTS, avatarId, avatarUri, parseAvatarId } from "./avatars";
+import { AGES, Age, BEINGS, GENDERS, Gender, VARIANTS, avatarId, avatarUri, parseAvatarId } from "./avatars";
 import { Book, BookEvent, BookInfo, Character, Quote, REL_TYPES, Relation, STATUS, Store } from "./data";
 import { BAD_FILE, BAD_NAME } from "./parse";
 
@@ -73,6 +73,7 @@ export class BookModal extends Form {
 export class CharacterModal extends Form {
   name: string; aliases: string; summary: string; firstPage: string; g: Gender; a: Age; v: number;
   private gallery!: HTMLElement;
+  private ageRow!: HTMLElement;
 
   constructor(app: App, private store: Store, private book: Book, private existing?: Character, private done = () => {}) {
     super(app, existing ? `인물 편집: ${existing.name}` : "인물 추가");
@@ -94,9 +95,10 @@ export class CharacterModal extends Form {
         b.toggleClass("is-active", get() === k);
         b.onclick = () => { set(k); row.querySelectorAll("button").forEach(x => x.removeClass("is-active")); b.addClass("is-active"); this.drawGallery(); };
       }
+      return row;
     };
     toggles(GENDERS, () => this.g, k => (this.g = k));
-    toggles(AGES, () => this.a, k => (this.a = k));
+    this.ageRow = toggles(AGES, () => this.a, k => (this.a = k));
     this.gallery = el.createDiv("inbooks-gallery");
     this.drawGallery();
     this.text(el, "별칭 (쉼표로 구분)", this.aliases, v => (this.aliases = v));
@@ -106,12 +108,18 @@ export class CharacterModal extends Form {
 
   private drawGallery() {
     this.gallery.empty();
-    for (let i = 0; i < VARIANTS; i++) {
-      const id = avatarId(this.g, this.a, i);
-      const b = this.gallery.createEl("button", { cls: "inbooks-avatar-pick", attr: { "aria-label": `아바타 ${i + 1}` } });
-      b.createEl("img", { attr: { src: avatarUri(id), alt: "" } });
-      b.toggleClass("is-active", this.v === i);
-      b.onclick = () => { this.v = i; this.drawGallery(); };
+    // 존재 has no age: all 30 emoji are shown at once (the age row is hidden)
+    const being = this.g === "other";
+    this.ageRow.toggle(!being);
+    this.gallery.toggleClass("is-beings", being);
+    const picks = being
+      ? BEINGS.map((e, i) => ({ a: AGES[Math.floor(i / VARIANTS)][0], v: i % VARIANTS, label: e }))
+      : Array.from({ length: VARIANTS }, (_, v) => ({ a: this.a, v, label: `아바타 ${v + 1}` }));
+    for (const p of picks) {
+      const b = this.gallery.createEl("button", { cls: "inbooks-avatar-pick", attr: { "aria-label": p.label } });
+      b.createEl("img", { attr: { src: avatarUri(avatarId(this.g, p.a, p.v)), alt: "" } });
+      b.toggleClass("is-active", this.a === p.a && this.v === p.v);
+      b.onclick = () => { this.a = p.a; this.v = p.v; this.drawGallery(); };
     }
   }
 
