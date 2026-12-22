@@ -33,3 +33,12 @@ npm install
 npm test
 npm run dev     # watch 빌드
 ```
+
+## 릴리스
+```
+npm version patch        # package.json + manifest.json 버전 올리고 태그 생성
+git push --follow-tags   # GitHub Actions가 테스트·빌드 후 릴리스 생성 → BRAT 사용자에게 업데이트
+```
+
+## 라이선스
+MIT
