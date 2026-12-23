@@ -284,7 +284,7 @@ export class Dashboard extends MarkdownRenderChild {
       const id = `rel-${i}`;
       used.add(r.type);
       rels.set(id, r);
-      edges.push({ data: { id, source: r.a, target: r.b, label: relLabel(r), color: REL_TYPES[r.type].color, type: r.type, dir: r.dir } });
+      edges.push({ data: { id, source: r.a, target: r.b, label: relLabel(r), color: REL_TYPES[r.type].color, type: r.type, dir: r.dir, mbti: !!chars.find(c => c.name === r.b)?.mbti } });
     });
     const relCount = rels.size;
 
@@ -317,14 +317,14 @@ export class Dashboard extends MarkdownRenderChild {
       const cy = (this.cy = cytoscape({
         container: box,
         elements: [
-          ...chars.map(ch => ({ data: { id: ch.name, label: ch.name, img: avatarUri(ch.avatar) }, position: saved[ch.name] && { ...saved[ch.name] } })),
+          ...chars.map(ch => ({ data: { id: ch.name, label: ch.mbti ? `${ch.name}\n(${ch.mbti})` : ch.name, img: avatarUri(ch.avatar) }, position: saved[ch.name] && { ...saved[ch.name] } })),
           ...edges,
         ],
         style: [
           { selector: "node", style: {
             width: 60, height: 60, "background-image": "data(img)", "background-fit": "cover", "background-color": c.bg,
             "border-width": 3, "border-color": c.bg,
-            label: "data(label)", "text-valign": "bottom", "text-margin-y": 7, "font-size": 12, "font-weight": 600, color: c.text,
+            label: "data(label)", "text-wrap": "wrap", "text-valign": "bottom", "text-margin-y": 7, "font-size": 12, "font-weight": 600, color: c.text,
             "text-background-color": c.bg, "text-background-opacity": 0.85, "text-background-padding": "3px", "text-background-shape": "roundrectangle",
             "underlay-color": c.accent, "underlay-padding": 0, "underlay-opacity": 0, "underlay-shape": "ellipse",
           } as cytoscape.Css.Node },
@@ -335,6 +335,7 @@ export class Dashboard extends MarkdownRenderChild {
             "text-background-color": c.bg, "text-background-opacity": 1, "text-background-padding": "3px", "text-background-shape": "roundrectangle",
           } },
           { selector: "edge[?dir]", style: { "target-arrow-shape": "triangle", "target-arrow-color": "data(color)", "arrow-scale": 1.3, "target-distance-from-node": 26 } }, // clear of the name under the face,
+          { selector: "edge[?dir][?mbti]", style: { "target-distance-from-node": 40 } }, // … and of the MBTI line
           { selector: ".off", style: { display: "none" } },
           { selector: ".unrelated", style: { opacity: 0.25 } },
           { selector: "edge:selected", style: { width: 5 } },
@@ -353,7 +354,7 @@ export class Dashboard extends MarkdownRenderChild {
       };
       const save = () => {
         const pos: Layout = {};
-        cy.nodes().forEach(n => { pos[n.data("label")] = { x: Math.round(n.position("x")), y: Math.round(n.position("y")) }; });
+        cy.nodes().forEach(n => { pos[n.id()] = { x: Math.round(n.position("x")), y: Math.round(n.position("y")) }; });
         Object.assign(saved, pos);
         book.layout = { ...saved }; // not redrawn, so keep this copy current (renaming a character writes it back)
         this.ownLayouts.add(JSON.stringify(saved));
@@ -361,7 +362,7 @@ export class Dashboard extends MarkdownRenderChild {
       };
       // Deterministic: start from a circle in story order (no randomness), so the same data always gives the same picture.
       const layout = (reset: boolean) => {
-        const placed = reset ? cy.collection() : cy.nodes().filter(n => !!saved[n.data("label")]);
+        const placed = reset ? cy.collection() : cy.nodes().filter(n => !!saved[n.id()]);
         if (placed.length === cy.nodes().length) { fit(); return; }
         const fresh = cy.nodes().not(placed), R = 60 + 30 * cy.nodes().length, side = 150 * Math.sqrt(cy.nodes().length);
         const center = placed.length ? placed.boundingBox() : { x1: 0, y1: 0, w: 0, h: 0 };
@@ -426,7 +427,7 @@ export class Dashboard extends MarkdownRenderChild {
         cy.nodes().removeClass("source");
         if (src) cy.getElementById(src).addClass("source");
         linkBtn.toggleClass("is-active", on);
-        status.setText(!on ? "" : src ? tr("{0} → 연결할 인물을 누르세요", cy.getElementById(src).data("label")) : tr("연결할 첫 번째 인물을 누르세요"));
+        status.setText(!on ? "" : src ? tr("{0} → 연결할 인물을 누르세요", src) : tr("연결할 첫 번째 인물을 누르세요"));
       };
       linkBtn.onclick = () => setConnect(!connecting);
 
