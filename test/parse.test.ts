@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  NEW_BOOK_BODY, absorbStrays, appendItem, compareLoc, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent, formatQuote, formatRelation, getSection,
+  MBTI, NEW_BOOK_BODY, absorbStrays, appendItem, compareLoc, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent, formatQuote, formatRelation, getSection,
   matchesName, parseBook, parseCharacters, parseEvents, parseQuotes, parseRelations, replaceItem, saveText, setSection, strayHeadings, unknownNames,
 } from "../src/parse";
 import { AGES, GENDERS, VARIANTS, avatarId, avatarSvg, parseAvatarId } from "../src/avatars";
@@ -12,8 +12,8 @@ assert.equal(getSection(md, "줄거리"), "첫 문단\n\n둘째 문단");
 assert.ok(md.includes("```inbooks\n```"), "dashboard block kept");
 assert.ok(md.includes("## 내 메모\n손으로 쓴 메모"), "unknown section kept");
 
-const c1 = formatCharacter({ name: "한서윤", aliases: ["서윤", "윤"], firstPage: "3", summary: "주인공", avatar: "builtin:female-young-01" });
-const c2 = formatCharacter({ name: "박 사장", aliases: [], firstPage: "", summary: "", avatar: "builtin:male-middle-01" });
+const c1 = formatCharacter({ name: "한서윤", aliases: ["서윤", "윤"], mbti: "INFJ", firstPage: "3", summary: "주인공", avatar: "builtin:female-young-01" });
+const c2 = formatCharacter({ name: "박 사장", aliases: [], mbti: "", firstPage: "", summary: "", avatar: "builtin:male-middle-01" });
 md = appendItem(md, "인물", c1);
 md = appendItem(md, "인물", c2);
 md = appendItem(md, "인물", "- 손으로 쓴 이상한 줄");
@@ -21,7 +21,7 @@ assert.equal(getSection(md, "인물"), `${c1}\n${c2}\n- 손으로 쓴 이상한 
 const chars = parseCharacters(getSection(md, "인물"));
 assert.equal(chars.skipped, 1);
 assert.deepEqual(chars.items.map(c => c.name), ["한서윤", "박 사장"]);
-assert.deepEqual(chars.items[0], { raw: c1, name: "한서윤", aliases: ["서윤", "윤"], firstPage: "3", summary: "주인공", avatar: "builtin:female-young-01" });
+assert.deepEqual(chars.items[0], { raw: c1, name: "한서윤", aliases: ["서윤", "윤"], mbti: "INFJ", firstPage: "3", summary: "주인공", avatar: "builtin:female-young-01" });
 assert.equal(chars.items[1].avatar, "builtin:male-middle-01");
 
 // replace / delete an item, others untouched
@@ -76,10 +76,13 @@ assert.ok(m2.indexOf("## 사건") > m2.indexOf("## 줄거리") && m2.indexOf("##
 assert.equal(getSection(m2, "서평"), "좋음");
 
 // ── what is typed reads back the same, or is refused ──
-const person = (o: object) => parseCharacters(encodeCharacter({ name: "가", aliases: [], firstPage: "", summary: "", avatar: "builtin:male-young-01", ...o })).items[0];
+const person = (o: object) => parseCharacters(encodeCharacter({ name: "가", aliases: [], mbti: "", firstPage: "", summary: "", avatar: "builtin:male-young-01", ...o })).items[0];
 assert.equal(person({ firstPage: "3장 초반", summary: "소개" }).firstPage, "3장 초반");
 assert.equal(person({ firstPage: "3장 초반", summary: "소개" }).summary, "소개");
 assert.deepEqual(person({ aliases: ["윤(애칭)", "서윤"], firstPage: "p.3" }).aliases, ["윤(애칭)", "서윤"]);
+for (const mbti of MBTI) assert.equal(person({ mbti }).mbti, mbti);
+assert.equal(person({ summary: "INTJ 같은 사람" }).mbti, "", "only the slot before the page counts");
+assert.deepEqual(parseCharacters("- **가** p.3 — 소개\n- **나** intj").items.map(c => [c.mbti, c.firstPage]), [["", "3"], ["INTJ", ""]], "older lines still read; typed in lowercase works");
 assert.throws(() => person({ aliases: ["윤("] }), /별칭/);
 assert.throws(() => person({ firstPage: "3 — 4" }), /첫 등장 페이지/);
 

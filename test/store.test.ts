@@ -60,7 +60,7 @@ async function main() {
   await store.saveQuote(book, { text: "문장", page: "", speaker: "", thought: "" });
   assert.equal(parseQuotes(getSection(md, "명문장")).items[0].page, "");
   const before = md;
-  await assert.rejects(store.saveCharacter(book, { name: "가", aliases: ["윤("], firstPage: "", summary: "", avatar: "" }), /별칭/);
+  await assert.rejects(store.saveCharacter(book, { name: "가", aliases: ["윤("], mbti: "", firstPage: "", summary: "", avatar: "" }), /별칭/);
   assert.equal(md, before);
 
   // form: closing with changes asks, unchanged or saved doesn't, a second Enter doesn't save again

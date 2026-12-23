@@ -481,6 +481,7 @@ export class Dashboard extends MarkdownRenderChild {
     info.createEl("img", { cls: "inbooks-avatar", attr: { src: avatarUri(c.avatar), alt: "" } });
     const body = info.createDiv("inbooks-info-body");
     body.createDiv({ cls: "inbooks-name", text: c.name });
+    if (c.mbti) body.createDiv({ cls: "inbooks-sub", text: c.mbti });
     if (c.summary) body.createDiv({ cls: "inbooks-summary", text: c.summary });
     const list = body.createDiv("inbooks-rels");
     for (const r of rels) {
@@ -550,7 +551,7 @@ export class Dashboard extends MarkdownRenderChild {
       if (c.aliases.length) body.createDiv({ cls: "inbooks-sub", text: c.aliases.join(" · ") });
       if (c.summary) body.createDiv({ cls: "inbooks-summary", text: c.summary });
       const n = rels.items.filter(r => r.a === c.name || r.b === c.name).length;
-      const facts = [c.firstPage && tr("첫 등장 p.{0}", c.firstPage), n && tr("관계 {0}", n)].filter(Boolean).join(" · ");
+      const facts = [c.mbti, c.firstPage && tr("첫 등장 p.{0}", c.firstPage), n && tr("관계 {0}", n)].filter(Boolean).join(" · ");
       if (facts) body.createDiv({ cls: "inbooks-sub", text: facts });
       this.appearances(body, c, data, false);
       this.editDelete(card.createDiv("inbooks-card-actions"), () => this.plugin.editCharacter(book, c),

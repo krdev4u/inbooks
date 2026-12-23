@@ -237,7 +237,7 @@ export class Store {
       const fm = this.fm(f)!;
       chars.push(formatCharacter({
         name: f.basename, aliases: Array.isArray(fm.aliases) ? fm.aliases.map(str) : [], firstPage: str(fm.firstPage),
-        summary: str(fm.summary), avatar: str(fm.avatar),
+        mbti: "", summary: str(fm.summary), avatar: str(fm.avatar),
       }));
       for (const r of Array.isArray(fm.relations) ? fm.relations : []) {
         const to = metadataCache.getFirstLinkpathDest(str(r?.to).replace(/^\[\[|\]\]$/g, "").split("|")[0], f.path)?.basename;

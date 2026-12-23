@@ -1,7 +1,7 @@
 import { App, DropdownComponent, FuzzySuggestModal, Modal, Notice, Setting, TFile, TextAreaComponent, TextComponent, setIcon } from "obsidian";
 import { AGES, Age, BEINGS, GENDERS, Gender, VARIANTS, avatarId, avatarUri, parseAvatarId } from "./avatars";
 import { Book, BookEvent, BookInfo, Character, Quote, REL_TYPES, Relation, STATUS, Store, statusOf, today } from "./data";
-import { BAD_FILE, BAD_NAME } from "./parse";
+import { BAD_FILE, BAD_NAME, MBTI } from "./parse";
 import { Key, tr } from "./i18n";
 
 /** Base form: subclasses fill `fields`, implement submit(); errors are shown and keep the modal open. */
@@ -111,7 +111,7 @@ export class BookModal extends Form {
 }
 
 export class CharacterModal extends Form {
-  name: string; aliases: string; summary: string; firstPage: string; g: Gender; a: Age; v: number;
+  name: string; aliases: string; mbti: string; summary: string; firstPage: string; g: Gender; a: Age; v: number;
   private gallery!: HTMLElement;
   private ageRow!: HTMLElement;
 
@@ -122,6 +122,7 @@ export class CharacterModal extends Form {
     const av = existing ? parseAvatarId(existing.avatar) : { ...last, v: (last.v + 1) % VARIANTS };
     this.name = existing?.name ?? "";
     this.aliases = existing?.aliases.join(", ") ?? "";
+    this.mbti = existing?.mbti ?? "";
     this.summary = existing?.summary ?? "";
     this.firstPage = existing?.firstPage ?? "";
     ({ g: this.g, a: this.a, v: this.v } = av);
@@ -144,6 +145,7 @@ export class CharacterModal extends Form {
     this.gallery = el.createDiv("inbooks-gallery");
     this.drawGallery();
     this.text(el, tr("별칭 (쉼표로 구분)"), this.aliases, v => (this.aliases = v));
+    this.select(el, "MBTI", { "": tr("선택 안 함"), ...Object.fromEntries(MBTI.map(t => [t, t])) }, this.mbti, v => (this.mbti = v));
     this.text(el, tr("한 줄 소개"), this.summary, v => (this.summary = v.trim()));
     this.text(el, tr("첫 등장 페이지"), this.firstPage, v => (this.firstPage = v.trim()));
   }
@@ -170,7 +172,7 @@ export class CharacterModal extends Form {
     await this.store.saveCharacter(this.book, {
       name: this.name,
       aliases: this.aliases.split(",").map(s => s.trim()).filter(Boolean),
-      avatar: avatarId(this.g, this.a, this.v), summary: this.summary, firstPage: this.firstPage,
+      mbti: this.mbti, avatar: avatarId(this.g, this.a, this.v), summary: this.summary, firstPage: this.firstPage,
     }, this.existing);
     if (!this.existing) this.picked(avatarId(this.g, this.a, this.v));
   }

@@ -12,7 +12,7 @@ export const SECTIONS = ["줄거리", "인물", "관계", "사건", "명문장",
 export type Section = (typeof SECTIONS)[number];
 
 export interface Item { raw: string }
-export interface Character extends Item { name: string; aliases: string[]; firstPage: string; summary: string; avatar: string }
+export interface Character extends Item { name: string; aliases: string[]; /** "INTJ" … or "" */ mbti: string; firstPage: string; summary: string; avatar: string }
 export interface Relation extends Item { a: string; b: string; type: string; note: string; /** one-way: a → b */ dir: boolean }
 export interface BookEvent extends Item { loc: string; key: boolean; title: string; desc: string; people: string[] }
 export interface Quote extends Item { text: string; page: string; speaker: string; thought: string }
@@ -182,8 +182,9 @@ export function replaceItem(md: string, name: Section, raw: string, next: string
 }
 
 // ── 인물 ─────────────────────────────────────────────
-// - **한서윤** (서윤, 윤) p.3 — 소개 %%female-young-01%%
-const CHAR = /^\s*[-*]\s+\*\*(.+?)\*\*\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?:p\.\s*(.+?))?\s*(?:—\s*(.*?))?\s*(?:%%\s*([\w-]+)\s*%%)?\s*$/;
+export const MBTI = ["ISTJ", "ISFJ", "INFJ", "INTJ", "ISTP", "ISFP", "INFP", "INTP", "ESTP", "ESFP", "ENFP", "ENTP", "ESTJ", "ESFJ", "ENFJ", "ENTJ"];
+// - **한서윤** (서윤, 윤) INFJ p.3 — 소개 %%female-young-01%%
+const CHAR = /^\s*[-*]\s+\*\*(.+?)\*\*\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*(?:([EI][NS][TF][JP])\b)?\s*(?:p\.\s*(.+?))?\s*(?:—\s*(.*?))?\s*(?:%%\s*([\w-]+)\s*%%)?\s*$/i;
 
 export function parseCharacters(section: string): Parsed<Character> {
   const items: Character[] = [];
@@ -194,7 +195,7 @@ export function parseCharacters(section: string): Parsed<Character> {
     if (!m) { skipped++; continue; }
     items.push({
       raw: line, name: m[1].trim(), aliases: (m[2] ?? "").split(",").map(s => s.trim()).filter(Boolean),
-      firstPage: m[3] ?? "", summary: (m[4] ?? "").trim(), avatar: m[5] ? `builtin:${m[5]}` : "",
+      mbti: (m[3] ?? "").toUpperCase(), firstPage: m[4] ?? "", summary: (m[5] ?? "").trim(), avatar: m[6] ? `builtin:${m[6]}` : "",
     });
   }
   return { items, skipped };
@@ -203,6 +204,7 @@ export function parseCharacters(section: string): Parsed<Character> {
 export function formatCharacter(c: Omit<Character, "raw">): string {
   const parts = [`- **${c.name}**`];
   if (c.aliases.length) parts.push(`(${c.aliases.join(", ")})`);
+  if (c.mbti) parts.push(c.mbti);
   if (c.firstPage) parts.push(`p.${oneLine(c.firstPage).replace(/^p\.\s*/, "")}`);
   if (c.summary) parts.push(`— ${oneLine(c.summary).replace(/%%/g, "")}`);
   if (c.avatar) parts.push(`%%${c.avatar.replace(/^builtin:/, "")}%%`);
