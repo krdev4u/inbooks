@@ -347,7 +347,10 @@ export class ConfirmModal extends Modal {
     this.contentEl.createEl("p", { text: this.msg });
     new Setting(this.contentEl)
       .addButton(b => b.setButtonText(this.cancelText).onClick(() => this.close()))
-      .addButton(b => b.setButtonText(this.okText).setWarning().onClick(() => { this.close(); report(this.ok()); }));
+      .addButton(b => {
+        b.setButtonText(this.okText).onClick(() => { this.close(); report(this.ok()); });
+        b.buttonEl.addClass("mod-warning"); // setWarning() is deprecated, its successor needs Obsidian 1.13
+      });
   }
   onClose() { this.contentEl.empty(); }
 }

@@ -21,6 +21,7 @@ export class Modal {
 }
 export class FuzzySuggestModal extends Modal { setPlaceholder() {} }
 class Control {
+  buttonEl = anything;
   setValue() { return this; } onChange() { return this; } addOptions() { return this; }
   setButtonText() { return this; } setTooltip() { return this; } setCta() { return this; } setWarning() { return this; } onClick() { return this; }
 }

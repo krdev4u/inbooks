@@ -1,4 +1,4 @@
-import { App, Editor, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFolder, moment, normalizePath } from "obsidian";
+import { App, Editor, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SettingDefinitionControl, TFolder, moment, normalizePath, requireApiVersion } from "obsidian";
 import { Dashboard } from "./dashboard";
 import { Book, BookEvent, Character, Quote, Store } from "./data";
 import { LIBRARY, Library } from "./library";
@@ -148,32 +148,53 @@ export default class InBooksPlugin extends Plugin {
   }
 }
 
+type SettingKey = "language" | "rootFolder" | "foldProperties";
+
 class InBooksSettings extends PluginSettingTab {
   constructor(app: App, private plugin: InBooksPlugin) { super(app, plugin); }
+
+  /** Obsidian 1.13+ draws the tab from this and finds the settings in its search. */
+  getSettingDefinitions(): SettingDefinitionControl<SettingKey>[] {
+    return [
+      {
+        name: "언어 / Language",
+        desc: tr("명령어와 리본 이름은 플러그인을 껐다 켜면 바뀝니다. 새 책 노트의 섹션 제목도 이 언어로 만들어지고, 이미 만든 책은 원래 언어를 유지합니다."),
+        control: { type: "dropdown", key: "language", options: { auto: tr("자동 (Obsidian 언어)"), ko: "한국어", en: "English" } },
+      },
+      {
+        name: tr("책 저장 폴더"),
+        desc: tr("새 책 노트가 이 폴더에 만들어집니다. 이미 만든 책은 옮겨지지 않습니다."),
+        control: { type: "text", key: "rootFolder", placeholder: "InBooks" },
+      },
+      {
+        name: tr("책 노트를 열 때 속성 접기"),
+        desc: tr("책 정보는 대시보드에 이미 보이므로 노트 위쪽의 속성 영역을 접어 둡니다."),
+        control: { type: "toggle", key: "foldProperties" },
+      },
+    ];
+  }
+
+  async setControlValue(key: SettingKey, value: unknown) {
+    const s = this.plugin.settings;
+    if (key === "language") s.language = value as Settings["language"];
+    else if (key === "rootFolder") s.rootFolder = (value as string).trim();
+    else s.foldProperties = value as boolean;
+    if (key === "language") this.plugin.applyLanguage();
+    await this.plugin.saveSettings();
+    if (key !== "language") return;
+    // show the tab in the new language
+    if (requireApiVersion("1.13.0")) this.update(); else this.display();
+  }
+
+  /** Obsidian before 1.13: draws the same definitions. */
   display() {
     this.containerEl.empty();
-    new Setting(this.containerEl)
-      .setName("언어 / Language")
-      .setDesc(tr("명령어와 리본 이름은 플러그인을 껐다 켜면 바뀝니다. 새 책 노트의 섹션 제목도 이 언어로 만들어지고, 이미 만든 책은 원래 언어를 유지합니다."))
-      .addDropdown(d => d.addOptions({ auto: tr("자동 (Obsidian 언어)"), ko: "한국어", en: "English" }).setValue(this.plugin.settings.language).onChange(async v => {
-        this.plugin.settings.language = v as Settings["language"];
-        this.plugin.applyLanguage();
-        await this.plugin.saveSettings();
-        this.display();
-      }));
-    new Setting(this.containerEl)
-      .setName(tr("책 저장 폴더"))
-      .setDesc(tr("새 책 노트가 이 폴더에 만들어집니다. 이미 만든 책은 옮겨지지 않습니다."))
-      .addText(t => t.setPlaceholder("InBooks").setValue(this.plugin.settings.rootFolder).onChange(async v => {
-        this.plugin.settings.rootFolder = v.trim();
-        await this.plugin.saveSettings();
-      }));
-    new Setting(this.containerEl)
-      .setName(tr("책 노트를 열 때 속성 접기"))
-      .setDesc(tr("책 정보는 대시보드에 이미 보이므로 노트 위쪽의 속성 영역을 접어 둡니다."))
-      .addToggle(t => t.setValue(this.plugin.settings.foldProperties).onChange(async v => {
-        this.plugin.settings.foldProperties = v;
-        await this.plugin.saveSettings();
-      }));
+    for (const { name, desc, control: c } of this.getSettingDefinitions()) {
+      const row = new Setting(this.containerEl).setName(name).setDesc(desc ?? "");
+      const value = this.plugin.settings[c.key], set = (v: unknown) => this.setControlValue(c.key, v);
+      if (c.type === "dropdown") row.addDropdown(d => d.addOptions(c.options).setValue(value as string).onChange(set));
+      else if (c.type === "text") row.addText(t => t.setPlaceholder(c.placeholder ?? "").setValue(value as string).onChange(set));
+      else if (c.type === "toggle") row.addToggle(t => t.setValue(value as boolean).onChange(set));
+    }
   }
 }
