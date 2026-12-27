@@ -22,8 +22,6 @@ InBooks works on desktop and mobile. It is offline: it makes no network requests
 
 Open **Settings → Community plugins → Browse**, search for **InBooks**, then install and enable it.
 
-Until InBooks is listed there, use [BRAT](https://github.com/TfTHacker/obsidian42-brat): run **Add beta plugin** and enter `krdev4u/inbooks`.
-
 ## Get started
 
 1. Run the command **InBooks: New book**, or click the book icon in the ribbon.
@@ -99,7 +97,7 @@ MIT. The avatars are original work under the same license. InBooks includes [Cyt
 노트에서 텍스트를 선택하고 우클릭(모바일은 길게 누르기) → **InBooks 명문장으로 저장**으로 바로 저장할 수 있습니다.
 
 ## 설치
-Obsidian 설정 → 커뮤니티 플러그인 → 탐색에서 **InBooks**를 찾아 설치하고 켜세요. 아직 목록에 없다면 아래 방법을 쓰세요.
+Obsidian 설정 → 커뮤니티 플러그인 → 탐색에서 **InBooks**를 찾아 설치하고 켜세요. PC와 모바일 모두 같은 방법으로 설치합니다.
 
 **PC (Windows) 직접 빌드** — Node.js 필요
 ```
@@ -107,10 +105,6 @@ build.bat "C:\path\to\vault"
 ```
 `<vault>\.obsidian\plugins\inbooks`에 설치됩니다. Obsidian 설정 → 커뮤니티 플러그인에서 **InBooks**를 켜세요.
 경로 없이 실행하면 `dist\inbooks`와 `dist\inbooks.zip`만 만듭니다.
-
-**iPhone / Android / 기타**
-- **BRAT (추천)**: 커뮤니티 플러그인 *Obsidian42 - BRAT* 설치 → `Add Beta plugin` → `krdev4u/inbooks` 입력 → InBooks 켜기. 새 버전은 BRAT이 업데이트합니다.
-- **동기화**: PC에 설치한 볼트를 Obsidian Sync / iCloud 등으로 동기화하면 플러그인도 함께 옮겨집니다 (Sync는 "설치된 커뮤니티 플러그인" 동기화를 켜야 함).
 
 ## 시작하기
 1. 리본의 📖 아이콘, 커맨드 **새 책 만들기**, 또는 파일 탐색기에서 `InBooks` 폴더(또는 그 안의 폴더) **우클릭 → InBooks: 새 책 만들기** (InBooks 밖에서는 메뉴가 나오지 않습니다)
