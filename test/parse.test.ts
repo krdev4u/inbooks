@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import {
-  MBTI, NEW_BOOK_BODY, absorbStrays, appendItem, compareLoc, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent, formatQuote, formatRelation, getSection,
-  matchesName, parseBook, parseCharacters, parseEvents, parseQuotes, parseRelations, replaceItem, saveText, setSection, strayHeadings, unknownNames,
+  MBTI, absorbStrays, appendItem, compareLoc, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent, formatQuote, formatRelation, getSection,
+  matchesName, newBookBody, noteLang, parseBook, parseCharacters, parseEvents, parseQuotes, parseRelations, replaceItem, saveText, setSection, strayHeadings, unknownNames,
 } from "../src/parse";
 import { AGES, GENDERS, VARIANTS, avatarId, avatarSvg, parseAvatarId } from "../src/avatars";
+
+const NEW_BOOK_BODY = newBookBody("ko");
 
 // ── sections ──
 let md = `---\ntitle: 책\n---\n${NEW_BOOK_BODY}\n## 내 메모\n손으로 쓴 메모\n`;
@@ -127,6 +129,28 @@ const joined = absorbStrays(cut);
 assert.equal(getSection(joined, "줄거리"), "도입\n\n### 1부\n본문\n```\n## 코드\n```\n### 2부\n끝");
 assert.deepEqual(strayHeadings(joined), []);
 assert.ok(joined.endsWith("## 내 메모\n메모"));
+
+// ── note language: English notes are written and read in English, Korean ones stay Korean ──
+let en = newBookBody("en");
+assert.equal(noteLang(en), "en");
+assert.ok(!/[가-힣]/.test(en));
+const enRel = formatRelation({ a: "Ann", b: "Bob", type: "lover", note: "first love", dir: false }, "en");
+const enEvent = encodeEvent({ loc: "3", key: true, title: "Meeting", desc: "At the shop", people: ["Ann", "Bob"] }, "en");
+const enQuote = encodeQuote({ text: "Hello.", page: "5", speaker: "Ann", thought: "Nice" }, "en");
+en = appendItem(appendItem(appendItem(en, "관계", enRel), "사건", enEvent), "명문장", enQuote, true);
+en = setSection(en, "서평", "Good");
+assert.ok(!/[가-힣]/.test(en), "nothing Korean is written");
+const enBook = parseBook(en);
+assert.equal(enBook.rels.items[0].type, "lover");
+assert.deepEqual([enBook.events.items[0].desc, enBook.events.items[0].people], ["At the shop", ["Ann", "Bob"]]);
+assert.deepEqual([enBook.quotes.items[0].thought, enBook.review], ["Nice", "Good"]);
+for (const type of ["family", "lover", "friend", "colleague", "master", "rival", "enemy", "other"]) for (const lang of ["ko", "en"] as const)
+  assert.equal(parseRelations(formatRelation({ a: "A", b: "B", type, note: "", dir: false }, lang)).items[0].type, type);
+const own = "## Review\nmine\n" + setSection(NEW_BOOK_BODY, "서평", "좋음") + "\n## Plot\nmine";
+assert.equal(noteLang(own), "ko", "own English headings don't turn a Korean note English");
+assert.equal(getSection(own, "서평"), "좋음");
+assert.ok(setSection(own, "서평", "새 글").startsWith("## Review\nmine\n"));
+assert.ok(appendItem("## Plot\n\nx\n", "사건", enEvent).includes("## Events"), "a missing section is added in the note's language");
 
 // ── avatars: every one distinct, ids round-trip, bad ids fall back ──
 const svgs = new Set<string>();

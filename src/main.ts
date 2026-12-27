@@ -2,19 +2,19 @@ import { App, Editor, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, T
 import { Dashboard } from "./dashboard";
 import { Book, BookEvent, Character, Quote, Store } from "./data";
 import { LIBRARY, Library } from "./library";
-import { BookModal, BookSuggest, CharacterModal, ConfirmModal, EventModal, Form, QuoteModal, RelationModal, ReviewModal, TextModal } from "./modals";
+import { BookModal, BookSuggest, CharacterModal, ConfirmModal, EventModal, Form, QuoteModal, RelationModal, ReviewModal, TextModal, report } from "./modals";
 import { setLanguage, tr } from "./i18n";
 
-interface Settings { rootFolder: string; /** avatar given to the last new character */ lastAvatar: string; language: "auto" | "ko" | "en" }
-const DEFAULTS: Settings = { rootFolder: "InBooks", lastAvatar: "", language: "auto" };
+interface Settings { rootFolder: string; /** avatar given to the last new character */ lastAvatar: string; language: "auto" | "ko" | "en"; foldProperties: boolean }
+const DEFAULTS: Settings = { rootFolder: "InBooks", lastAvatar: "", language: "auto", foldProperties: false };
 
 export default class InBooksPlugin extends Plugin {
   settings: Settings = { ...DEFAULTS };
   store = new Store(this.app, () => this.settings.rootFolder);
 
   async onload() {
-    const { rootFolder, lastAvatar, language } = { ...DEFAULTS, ...(await this.loadData()) }; // drops 0.2.0's per-device positions
-    this.settings = { rootFolder, lastAvatar, language };
+    const { rootFolder, lastAvatar, language, foldProperties } = { ...DEFAULTS, ...((await this.loadData()) as Partial<Settings> | null) }; // drops 0.2.0's per-device positions
+    this.settings = { rootFolder, lastAvatar, language, foldProperties };
     this.applyLanguage();
     this.addSettingTab(new InBooksSettings(this.app, this));
     this.registerMarkdownCodeBlockProcessor("inbooks", (_src, el, ctx) => ctx.addChild(new Dashboard(el, this, ctx.sourcePath)));
@@ -48,7 +48,7 @@ export default class InBooksPlugin extends Plugin {
       id: "save-selection-quote", name: tr("선택한 텍스트를 명문장으로 저장"),
       editorCallback: (ed: Editor) => this.withBook(b => this.addQuote(b, ed.getSelection())),
     });
-    // Book notes open with their properties folded (the dashboard shows and edits all of them); a click unfolds.
+    // Optional: book notes open with their properties folded (the dashboard shows and edits all of them); a click unfolds.
     this.registerEvent(this.app.workspace.on("file-open", f => { if (f && this.store.bookOf(f)) this.foldProperties(); }));
     this.app.workspace.onLayoutReady(() => { if (this.store.bookOf(this.app.workspace.getActiveFile())) this.foldProperties(); });
     // Also in the editor's context menu (long-press menu on mobile).
@@ -67,23 +67,23 @@ export default class InBooksPlugin extends Plugin {
   }
 
   /** Use the book of the active note, else ask which book. Old-style books must be converted first. */
-  withBook(fn: (b: Book) => void) {
-    const run = (b: Book) => (b.legacy ? new Notice(tr("이전 구조의 책입니다. 대시보드에서 ‘새 구조로 변환’을 먼저 누르세요.")) : fn(b));
+  withBook(fn: (b: Book) => unknown) {
+    const run = (b: Book) => (b.legacy ? new Notice(tr("이전 구조의 책입니다. 대시보드에서 ‘새 구조로 변환’을 먼저 누르세요.")) : report(fn(b)));
     const b = this.store.bookOf(this.app.workspace.getActiveFile());
     if (b) return run(b);
     this.pickBook(run);
   }
   /** Always ask which book, even inside a book note. */
-  private pickBook(fn: (b: Book) => void) {
+  private pickBook(fn: (b: Book) => unknown) {
     const books = this.store.books();
     if (!books.length) return new Notice(tr("먼저 ‘새 책 만들기’로 책을 만드세요."));
-    new BookSuggest(this.app, books, fn).open();
+    new BookSuggest(this.app, books, b => report(fn(b))).open();
   }
 
-  newBook(parent?: string) { new BookModal(this.app, this.store, f => this.app.workspace.getLeaf().openFile(f), undefined, parent).open(); }
+  newBook(parent?: string) { new BookModal(this.app, this.store, f => report(this.app.workspace.getLeaf().openFile(f)), undefined, parent).open(); }
   editBook(b: Book) { new BookModal(this.app, this.store, () => {}, b).open(); }
   /** `next` opens a new form with fresh data, for 저장 후 계속 추가. */
-  private openAdd(form: Form, next: () => void) { form.again = next; form.open(); }
+  private openAdd(form: Form, next: () => unknown) { form.again = () => report(next()); form.open(); }
   addCharacter(b: Book, name = "") {
     const form = new CharacterModal(this.app, this.store, b, undefined, this.settings.lastAvatar, id => { this.settings.lastAvatar = id; void this.saveSettings(); });
     form.name = name;
@@ -116,6 +116,7 @@ export default class InBooksPlugin extends Plugin {
 
   // shortcut: no public API folds properties, so this clicks Obsidian's own fold heading; if that DOM changes, notes just open unfolded.
   private foldProperties() {
+    if (!this.settings.foldProperties) return;
     window.setTimeout(() => {
       // editing and reading mode each have their own properties box
       this.app.workspace.getActiveViewOfType(MarkdownView)?.containerEl.querySelectorAll(".metadata-container:not(.is-collapsed)")
@@ -153,7 +154,7 @@ class InBooksSettings extends PluginSettingTab {
     this.containerEl.empty();
     new Setting(this.containerEl)
       .setName("언어 / Language")
-      .setDesc(tr("명령어와 리본 이름은 플러그인을 껐다 켜면 바뀝니다. 노트에 저장되는 형식(## 줄거리 등)은 항상 한국어입니다."))
+      .setDesc(tr("명령어와 리본 이름은 플러그인을 껐다 켜면 바뀝니다. 새 책 노트의 섹션 제목도 이 언어로 만들어지고, 이미 만든 책은 원래 언어를 유지합니다."))
       .addDropdown(d => d.addOptions({ auto: tr("자동 (Obsidian 언어)"), ko: "한국어", en: "English" }).setValue(this.plugin.settings.language).onChange(async v => {
         this.plugin.settings.language = v as Settings["language"];
         this.plugin.applyLanguage();
@@ -165,6 +166,13 @@ class InBooksSettings extends PluginSettingTab {
       .setDesc(tr("새 책 노트가 이 폴더에 만들어집니다. 이미 만든 책은 옮겨지지 않습니다."))
       .addText(t => t.setPlaceholder("InBooks").setValue(this.plugin.settings.rootFolder).onChange(async v => {
         this.plugin.settings.rootFolder = v.trim();
+        await this.plugin.saveSettings();
+      }));
+    new Setting(this.containerEl)
+      .setName(tr("책 노트를 열 때 속성 접기"))
+      .setDesc(tr("책 정보는 대시보드에 이미 보이므로 노트 위쪽의 속성 영역을 접어 둡니다."))
+      .addToggle(t => t.setValue(this.plugin.settings.foldProperties).onChange(async v => {
+        this.plugin.settings.foldProperties = v;
         await this.plugin.saveSettings();
       }));
   }

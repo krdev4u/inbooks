@@ -2,13 +2,80 @@
 
 Track characters, relationships, key events, and favorite quotes from the novels you read. Each book is one plain Markdown note with a dashboard: summary, plot, relationship graph, event timeline, quotes, and review.
 
-To start, run the command **InBooks: New book** or click the book icon in the ribbon, then fill in the dashboard tabs.
-
 ![InBooks dashboard: summary, plot, and character relationship graph](docs/dashboard.png)
 
-> The interface follows Obsidian's language: Korean, or English for every other language (you can change it in the plugin settings). Section headings and relationship types saved in notes are always Korean. The plugin works offline and makes no network requests.
+[한국어 설명](#한국어)
+
+## Features
+
+- **Summary**: the whole book on one screen, from the summary and plot to the relationship graph, events, quotes, and review. Click an event to highlight its characters in the graph.
+- **Characters**: name, aliases, one-line description, first appearance, optional MBTI, and a built-in avatar.
+- **Relationship graph**: drag characters to arrange them, connect two of them with the link button, and click the legend to show only some types. A relationship can be mutual or one-way. The layout is saved in the note.
+- **Events**: a timeline in page order. Mark key events and show only those.
+- **Quotes**: the quote with an optional page, speaker, and your own thoughts. You can also select text in any note and choose **Save as InBooks quote** from the context menu.
+- **Review**: a rating of 1 to 5 stars and free text.
+- **Library**: all your books in one tab. Filter by status, search by title or author, and sort.
+
+InBooks works on desktop and mobile. It is offline: it makes no network requests and collects no data.
+
+## Install
+
+Open **Settings → Community plugins → Browse**, search for **InBooks**, then install and enable it.
+
+Until InBooks is listed there, use [BRAT](https://github.com/TfTHacker/obsidian42-brat): run **Add beta plugin** and enter `krdev4u/inbooks`.
+
+## Get started
+
+1. Run the command **InBooks: New book**, or click the book icon in the ribbon.
+2. Fill in the dashboard at the top of the new note. Each tab has buttons to add, edit, and delete.
+3. The same actions are in the command palette. They apply to the book you have open, or ask you to choose one.
+
+## How your data is stored
+
+Each book is one Markdown note in the `InBooks` folder (you can change the folder in the settings), so it stays readable without the plugin.
+
+~~~~markdown
+---
+inbooks: book
+author: Jane Doe
+status: reading   # planned | reading | finished | dropped
+rating: 4
+summary: One or two lines
+started: 2026-11-02
+---
+```inbooks
+```
+## Plot
+Free text
+## Characters
+- **Ann Lee** (Annie) INFJ p.3 — One-line description %%female-young-01%%
+## Relationships
+- Ann Lee ↔ Bob Park: Friend (since school)
+- Grace → Ann Lee: Family (grandmother)
+## Events
+- p.45 ★ **The notice** — Description (Characters: Bob Park, Grace)
+## Quotes
+> The quote.
+> — p.58, Grace
+
+My thoughts: ...
+## Review
+Free text
+~~~~
+
+You can edit the note by hand. InBooks changes only the lines you edit in the dashboard and leaves your own sections alone.
+
+## Language
+
+The interface follows Obsidian's language: Korean, or English for every other language. You can change it in the settings. A new book note gets its section headings in that language, and existing notes keep theirs. Both kinds work side by side. Keep the section headings as they are, because InBooks finds your data by them.
+
+## License
+
+MIT. The avatars are original work under the same license. InBooks includes [Cytoscape.js](https://js.cytoscape.org) (MIT, © The Cytoscape Consortium).
 
 ---
+
+# 한국어
 
 소설을 읽으며 **등장인물 · 관계도 · 요약 · 줄거리 · 주요 사건 · 명문장 · 서평**을 기록하는 Obsidian 플러그인입니다.
 몇 달 뒤 다시 열어도 줄거리를 금방 떠올릴 수 있게 돕습니다. 모든 데이터는 일반 마크다운 파일이라 플러그인 없이도 읽을 수 있습니다.
@@ -32,7 +99,9 @@ To start, run the command **InBooks: New book** or click the book icon in the ri
 노트에서 텍스트를 선택하고 우클릭(모바일은 길게 누르기) → **InBooks 명문장으로 저장**으로 바로 저장할 수 있습니다.
 
 ## 설치
-**PC (Windows)** — Node.js 필요
+Obsidian 설정 → 커뮤니티 플러그인 → 탐색에서 **InBooks**를 찾아 설치하고 켜세요. 아직 목록에 없다면 아래 방법을 쓰세요.
+
+**PC (Windows) 직접 빌드** — Node.js 필요
 ```
 build.bat "C:\path\to\vault"
 ```
@@ -87,6 +156,7 @@ layout: '{"한서윤":{"x":0,"y":0}}'   # 관계도 배치 (플러그인이 관�
 ## 서평
 서평 본문
 ~~~~
+- 섹션 제목과 관계 종류는 책을 만들 때의 앱 언어(한국어 또는 영어)로 저장되고, 그 뒤 언어를 바꿔도 유지됩니다. 두 언어의 노트를 함께 쓸 수 있습니다. 섹션 제목은 고치지 마세요.
 - 모든 입력·수정·삭제는 대시보드 탭에서 합니다. 노트 본문을 직접 고쳐도 형식만 맞으면 탭에 반영됩니다.
 - 플러그인은 고치려는 그 줄만 바꿉니다. 직접 추가한 다른 섹션(예: `## 내 메모`)이나 형식이 다른 줄은 건드리지 않습니다.
 - 관계·사건·명문장에 별칭을 적어도 그 인물로 연결됩니다(두 인물이 같은 별칭을 쓰면 제외).
@@ -112,4 +182,4 @@ git push --follow-tags   # GitHub Actions가 테스트·빌드 후 릴리스 생
 ```
 
 ## 라이선스
-MIT. 아바타는 직접 제작한 SVG로, 같은 라이선스를 따릅니다.
+MIT. 아바타는 직접 제작한 SVG로, 같은 라이선스를 따릅니다. 관계도는 [Cytoscape.js](https://js.cytoscape.org)(MIT, © The Cytoscape Consortium)를 사용합니다.

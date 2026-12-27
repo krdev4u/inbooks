@@ -3,13 +3,20 @@
 // A book is one markdown note:
 //   ---frontmatter---
 //   ```inbooks```            dashboard
-//   ## 줄거리 / ## 인물 / ## 관계 / ## 사건 / ## 명문장 / ## 서평
+//   ## 줄거리 / ## 인물 / ## 관계 / ## 사건 / ## 명문장 / ## 서평      (or the English headings in NOTE_TEXT)
 // Every list item keeps its raw text so edits replace exactly that text and nothing else.
 
-import { Key, tr } from "./i18n";
+import { Key, Lang, tr, uiLang } from "./i18n";
 
 export const SECTIONS = ["줄거리", "인물", "관계", "사건", "명문장", "서평"] as const;
 export type Section = (typeof SECTIONS)[number];
+
+/** Words written into notes. This is the file format: changing one makes existing notes unreadable. The code names sections in Korean. */
+const NOTE_TEXT: Record<Lang, Record<Section | "people" | "thought", string>> = {
+  ko: { 줄거리: "줄거리", 인물: "인물", 관계: "관계", 사건: "사건", 명문장: "명문장", 서평: "서평", people: "인물", thought: "내 생각" },
+  en: { 줄거리: "Plot", 인물: "Characters", 관계: "Relationships", 사건: "Events", 명문장: "Quotes", 서평: "Review", people: "Characters", thought: "My thoughts" },
+};
+export const heading = (name: Section, lang: Lang) => NOTE_TEXT[lang][name];
 
 export interface Item { raw: string }
 export interface Character extends Item { name: string; aliases: string[]; /** "INTJ" … or "" */ mbti: string; firstPage: string; summary: string; avatar: string }
@@ -18,15 +25,16 @@ export interface BookEvent extends Item { loc: string; key: boolean; title: stri
 export interface Quote extends Item { text: string; page: string; speaker: string; thought: string }
 export interface Parsed<T> { items: T[]; skipped: number }
 
-export const REL_TYPES: Record<string, { label: Key; color: string }> = {
-  family: { label: "가족", color: "#e67e22" },
-  lover: { label: "연인/배우자", color: "#e84393" },
-  friend: { label: "친구", color: "#27ae60" },
-  colleague: { label: "동료", color: "#2980b9" },
-  master: { label: "주종", color: "#8e44ad" },
-  rival: { label: "라이벌", color: "#d4ac0d" },
-  enemy: { label: "적대", color: "#c0392b" },
-  other: { label: "기타", color: "#7f8c8d" },
+/** `label` (Korean) and `en` are also what is written into notes. */
+export const REL_TYPES: Record<string, { label: Key; en: string; color: string }> = {
+  family: { label: "가족", en: "Family", color: "#e67e22" },
+  lover: { label: "연인/배우자", en: "Lover/spouse", color: "#e84393" },
+  friend: { label: "친구", en: "Friend", color: "#27ae60" },
+  colleague: { label: "동료", en: "Colleague", color: "#2980b9" },
+  master: { label: "주종", en: "Master/servant", color: "#8e44ad" },
+  rival: { label: "라이벌", en: "Rival", color: "#d4ac0d" },
+  enemy: { label: "적대", en: "Enemy", color: "#c0392b" },
+  other: { label: "기타", en: "Other", color: "#7f8c8d" },
 };
 
 /** Not allowed in a book title (it becomes a file name). */
@@ -60,8 +68,30 @@ export const normLoc = (loc: string) => (/^\d+$/.test(loc.trim()) ? `p.${loc.tri
 
 const lines = (md: string) => md.split(/\r?\n/);
 
+/** Texts of all "## x" headings outside code fences. */
+function headings(ls: string[]): string[] {
+  let fence = false;
+  return ls.flatMap(l => {
+    if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+    const h = fence ? null : l.match(/^##\s+(.+?)\s*$/);
+    return h ? [h[1]] : [];
+  });
+}
+
+/**
+ * The language a note is written in: the one with more section headings (Korean on a tie), or the UI language if it has none.
+ * Only that language's headings are sections, so a hand-written "## Review" in a Korean note stays the user's own.
+ */
+export function noteLang(md: string | string[]): Lang {
+  const found = headings(typeof md === "string" ? lines(md) : md);
+  const count = (lang: Lang) => SECTIONS.filter(s => found.includes(heading(s, lang))).length;
+  const ko = count("ko"), en = count("en");
+  return ko || en ? (en > ko ? "en" : "ko") : uiLang();
+}
+
 /** [start, end) line range of a section's content (after its heading), or null. Headings inside code fences don't count. */
-function sectionRange(ls: string[], name: string): [number, number] | null {
+function sectionRange(ls: string[], section: Section): [number, number] | null {
+  const name = heading(section, noteLang(ls));
   let fence = false, start = -1;
   for (let i = 0; i < ls.length; i++) {
     if (/^\s*(```|~~~)/.test(ls[i])) fence = !fence;
@@ -88,7 +118,7 @@ function ensureSection(md: string, name: Section): { ls: string[]; r: [number, n
   const at = later ? later[0] - 1 : ls.length;
   const before = ls.slice(0, at), after = ls.slice(at);
   while (before.length && !before[before.length - 1].trim()) before.pop();
-  ls = [...before, "", `## ${name}`, "", ...after];
+  ls = [...before, "", `## ${heading(name, noteLang(ls))}`, "", ...after];
   r = sectionRange(ls, name)!;
   return { ls, r };
 }
@@ -131,11 +161,12 @@ export function saveText(md: string, name: Section, text: string, opened: string
 function plotStrays(ls: string[]): number[] {
   const r = sectionRange(ls, "줄거리"), found: number[] = [];
   if (!r) return found;
+  const lang = noteLang(ls);
   let fence = false;
   for (let i = r[1]; i < ls.length; i++) {
     if (/^\s*(```|~~~)/.test(ls[i])) fence = !fence;
     const h = fence ? null : ls[i].match(/^##\s+(.+?)\s*$/);
-    if (h && (SECTIONS as readonly string[]).includes(h[1])) break;
+    if (h && SECTIONS.some(s => heading(s, lang) === h[1])) break;
     if (h) found.push(i);
   }
   return found;
@@ -228,20 +259,20 @@ export function parseRelations(section: string): Parsed<Relation> {
     if (!/^\s*[-*]\s+/.test(line)) continue;
     const m = line.match(REL);
     if (!m) { skipped++; continue; }
-    const type = Object.keys(REL_TYPES).find(k => REL_TYPES[k].label === m[4].trim()) ?? "other";
+    const type = Object.keys(REL_TYPES).find(k => [REL_TYPES[k].label.toLowerCase(), REL_TYPES[k].en.toLowerCase()].includes(m[4].trim().toLowerCase())) ?? "other";
     const [a, b] = m[2] === "←" ? [m[3], m[1]] : [m[1], m[3]];
     items.push({ raw: line, a, b, type, note: (m[5] ?? "").trim(), dir: m[2] !== "↔" });
   }
   return { items, skipped };
 }
 
-export const formatRelation = (r: Omit<Relation, "raw">) =>
-  `- ${r.a} ${r.dir ? "→" : "↔"} ${r.b}: ${(REL_TYPES[r.type] ?? REL_TYPES.other).label}${r.note ? ` (${oneLine(r.note)})` : ""}`;
+export const formatRelation = (r: Omit<Relation, "raw">, lang: Lang = "ko") =>
+  `- ${r.a} ${r.dir ? "→" : "↔"} ${r.b}: ${(REL_TYPES[r.type] ?? REL_TYPES.other)[lang === "en" ? "en" : "label"]}${r.note ? ` (${oneLine(r.note)})` : ""}`;
 
 // ── 사건 ─────────────────────────────────────────────
 // - p.45 ★ **재개발 통보** — 설명 (인물: 박 사장, 정옥)
 const EVENT = /^\s*[-*]\s+(.*?)\s*(★\s*)?\*\*(.+?)\*\*\s*(?:—\s*(.*))?$/;
-const PEOPLE = /\s*\(인물:\s*([^)]*)\)\s*$/;
+const PEOPLE = /\s*\((?:인물|Characters):\s*([^)]*)\)\s*$/;
 
 export function parseEvents(section: string): Parsed<BookEvent> {
   const items: BookEvent[] = [];
@@ -260,17 +291,17 @@ export function parseEvents(section: string): Parsed<BookEvent> {
   return { items, skipped };
 }
 
-export function formatEvent(e: Omit<BookEvent, "raw">): string {
+export function formatEvent(e: Omit<BookEvent, "raw">, lang: Lang = "ko"): string {
   const head = [normLoc(e.loc), e.key ? "★" : "", `**${oneLine(e.title).replace(/\*\*/g, "")}**`].filter(Boolean).join(" ");
-  const rest = [oneLine(e.desc), e.people.length ? `(인물: ${e.people.join(", ")})` : ""].filter(Boolean).join(" ");
+  const rest = [oneLine(e.desc), e.people.length ? `(${NOTE_TEXT[lang].people}: ${e.people.join(", ")})` : ""].filter(Boolean).join(" ");
   return `- ${head}${rest ? ` — ${rest}` : ""}`;
 }
 
 /** formatEvent for user input: throws if it would not read back the same. */
-export function encodeEvent(e: Omit<BookEvent, "raw">): string {
+export function encodeEvent(e: Omit<BookEvent, "raw">, lang: Lang = "ko"): string {
   const desc = oneLine(e.desc);
   const want = { ...e, loc: normLoc(e.loc), title: oneLine(e.title).replace(/\*\*/g, "").trim(), desc, people: e.people.length ? e.people : linksIn(desc) };
-  return readable(formatEvent({ ...want, people: e.people }), parseEvents, want, { loc: "페이지 / 챕터", title: "제목", desc: "설명", people: "관련 인물" });
+  return readable(formatEvent({ ...want, people: e.people }, lang), parseEvents, want, { loc: "페이지 / 챕터", title: "제목", desc: "설명", people: "관련 인물" });
 }
 
 // ── 명문장 ───────────────────────────────────────────
@@ -307,7 +338,7 @@ export function parseQuotes(section: string): Parsed<Quote> {
       if (!cur) return;
       if (!line.trim()) { if (cur.thought.length) cur.thought.push(""); }
       else if (!/^(#|---)/.test(line.trim())) {
-        cur.thought.push((cur.thought.length ? line : line.replace(/^내 생각:\s*/, "")).replace(ESCAPED, "$1"));
+        cur.thought.push((cur.thought.length ? line : line.replace(/^(?:내 생각|My thoughts):\s*/, "")).replace(ESCAPED, "$1"));
         cur.end = i;
       }
     }
@@ -320,18 +351,18 @@ export function parseQuotes(section: string): Parsed<Quote> {
   return { items, skipped: drafts.length - items.length };
 }
 
-export function formatQuote(q: Omit<Quote, "raw">): string {
+export function formatQuote(q: Omit<Quote, "raw">, lang: Lang = "ko"): string {
   const body = q.text.trim().split(/\r?\n/).map(l => `> ${l}`.trimEnd());
   body.push(`> — p.${normPage(q.page) || "?"}${q.speaker ? `, ${q.speaker}` : ""}`);
-  if (q.thought.trim()) body.push("", `내 생각: ${q.thought.trim().replace(SPECIAL, "$1\\")}`);
+  if (q.thought.trim()) body.push("", `${NOTE_TEXT[lang].thought}: ${q.thought.trim().replace(SPECIAL, "$1\\")}`);
   return body.join("\n");
 }
 
 /** formatQuote for user input: throws if it would not read back the same. */
-export function encodeQuote(q: Omit<Quote, "raw">): string {
+export function encodeQuote(q: Omit<Quote, "raw">, lang: Lang = "ko"): string {
   const page = normPage(q.page);
   const want = { ...q, page: page === "?" ? "" : page, text: lines(q.text.trim()).map(l => l.trimEnd()).join("\n"), thought: lines(q.thought.trim()).map(l => l.trim() ? l : "").join("\n") };
-  return readable(formatQuote(want), parseQuotes, want, { text: "문장", page: "페이지", speaker: "말한 인물", thought: "내 생각" });
+  return readable(formatQuote(want, lang), parseQuotes, want, { text: "문장", page: "페이지", speaker: "말한 인물", thought: "내 생각" });
 }
 
 // ── whole book ───────────────────────────────────────
@@ -350,7 +381,7 @@ export function parseBook(md: string) {
   for (const r of rels.items) { r.a = real(r.a); r.b = real(r.b); }
   for (const e of events.items) e.people = [...new Set(e.people.map(real))];
   for (const q of quotes.items) q.speaker = real(q.speaker);
-  return { chars, rels, events, quotes, plot: getSection(md, "줄거리"), review: getSection(md, "서평"), strays: strayHeadings(md) };
+  return { chars, rels, events, quotes, plot: getSection(md, "줄거리"), review: getSection(md, "서평"), strays: strayHeadings(md), lang: noteLang(md) };
 }
 
 /** Names used in relations that are not characters. */
@@ -364,4 +395,4 @@ export function matchesName(c: Pick<Character, "name" | "aliases">, query: strin
 }
 
 /** Template body for a new book note. */
-export const NEW_BOOK_BODY = ["```inbooks", "```", "", ...SECTIONS.flatMap(s => [`## ${s}`, ""])].join("\n");
+export const newBookBody = (lang: Lang) => ["```inbooks", "```", "", ...SECTIONS.flatMap(s => [`## ${heading(s, lang)}`, ""])].join("\n");

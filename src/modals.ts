@@ -4,6 +4,9 @@ import { Book, BookEvent, BookInfo, Character, Quote, REL_TYPES, Relation, STATU
 import { BAD_FILE, BAD_NAME, MBTI } from "./parse";
 import { Key, tr } from "./i18n";
 
+/** Run an action; a failure (e.g. the note changed meanwhile) is shown instead of thrown away. */
+export const report = (p: unknown) => { Promise.resolve(p).catch(e => new Notice(e instanceof Error ? e.message : String(e))); };
+
 /** Base form: subclasses fill `fields`, implement submit(); errors are shown and keep the modal open. */
 export abstract class Form extends Modal {
   private initial = "";
@@ -21,20 +24,25 @@ export abstract class Form extends Modal {
     this.fields(this.contentEl);
     const buttons = new Setting(this.contentEl);
     if (this.again) {
-      buttons.addButton(b => b.setButtonText(tr("저장 후 계속 추가")).setTooltip("Ctrl/Cmd+Shift+Enter").onClick(() => this.save(true)));
-      this.scope.register(["Mod", "Shift"], "Enter", () => { this.save(true); return false; });
+      buttons.addButton(b => b.setButtonText(tr("저장 후 계속 추가")).setTooltip("Ctrl/Cmd+Shift+Enter").onClick(() => void this.save(true)));
+      this.scope.register(["Mod", "Shift"], "Enter", () => { void this.save(true); return false; });
     }
-    buttons.addButton(b => b.setButtonText(tr("저장")).setCta().onClick(() => this.save()));
+    buttons.addButton(b => b.setButtonText(tr("저장")).setCta().onClick(() => void this.save()));
     // Enter saves; in a textarea (newline) or on a button (press it) Enter keeps its normal job, Ctrl/Cmd+Enter saves.
-    this.scope.register([], "Enter", e => (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLButtonElement ? true : (this.save(), false)));
-    this.scope.register(["Mod"], "Enter", () => { this.save(); return false; });
+    this.scope.register([], "Enter", e => {
+      // by tag name: instanceof fails in popout windows, which have their own element classes
+      if (["TEXTAREA", "BUTTON"].includes((e.target as HTMLElement | null)?.tagName ?? "")) return true;
+      void this.save();
+      return false;
+    });
+    this.scope.register(["Mod"], "Enter", () => { void this.save(); return false; });
     this.contentEl.querySelector<HTMLElement>("input, textarea, select")?.focus();
     this.initial = this.snapshot();
   }
   /** Everything the user can change: field values and which buttons/toggles are on. */
   private snapshot() {
     return JSON.stringify([...this.contentEl.querySelectorAll<HTMLElement>("input, textarea, select, button, .checkbox-container")]
-      .map(e => ("value" in e && e.value) || /\bis-(active|on|enabled)\b/.test(e.className)));
+      .map((e: HTMLElement) => (e as HTMLInputElement).value || /\bis-(active|on|enabled)\b/.test(e.className)));
   }
   /** Esc, the × and a click outside all come here: ask before throwing away typed text. */
   close() {
@@ -131,7 +139,7 @@ export class CharacterModal extends Form {
   fields(el: HTMLElement) {
     this.text(el, tr("이름"), this.name, v => (this.name = v.trim()));
     el.createDiv({ cls: "inbooks-label", text: tr("아바타") });
-    const toggles = (items: readonly (readonly [string, Key])[], get: () => string, set: (k: any) => void) => {
+    const toggles = <K extends string>(items: readonly (readonly [K, Key])[], get: () => K, set: (k: K) => void) => {
       const row = el.createDiv("inbooks-toggles");
       for (const [k, label] of items) {
         const b = row.createEl("button", { text: tr(label) });
@@ -333,13 +341,13 @@ export class TextModal extends Form {
 }
 
 export class ConfirmModal extends Modal {
-  constructor(app: App, private msg: string, private ok: () => void, private okText = tr("삭제"), private cancelText = tr("취소")) { super(app); }
+  constructor(app: App, private msg: string, private ok: () => unknown, private okText = tr("삭제"), private cancelText = tr("취소")) { super(app); }
   onOpen() {
     this.titleEl.setText(tr("확인"));
     this.contentEl.createEl("p", { text: this.msg });
     new Setting(this.contentEl)
       .addButton(b => b.setButtonText(this.cancelText).onClick(() => this.close()))
-      .addButton(b => b.setButtonText(this.okText).setWarning().onClick(() => { this.close(); this.ok(); }));
+      .addButton(b => b.setButtonText(this.okText).setWarning().onClick(() => { this.close(); report(this.ok()); }));
   }
   onClose() { this.contentEl.empty(); }
 }

@@ -1,5 +1,5 @@
 // UI language. The Korean text is the key, so the code reads as before; `Key` makes a missing translation a compile error.
-// What is written into notes (section headings, relation types …) is a fixed format and is never translated.
+// What is written into notes (section headings, relation types …) is a file format: see NOTE_TEXT in parse.ts, not this table.
 
 const EN = {
   // dashboard
@@ -87,7 +87,8 @@ const EN = {
   "‘{0}’ 변환 실패: {1}": "Failed to convert “{0}”: {1}", "{0}/{1}권 변환 완료": "Converted {0} of {1} books",
   // settings
   "책 저장 폴더": "Book folder", "새 책 노트가 이 폴더에 만들어집니다. 이미 만든 책은 옮겨지지 않습니다.": "New book notes are created here. Existing books are not moved.",
-  "명령어와 리본 이름은 플러그인을 껐다 켜면 바뀝니다. 노트에 저장되는 형식(## 줄거리 등)은 항상 한국어입니다.": "Command and ribbon names change after turning the plugin off and on. The format saved in notes (such as ## 줄거리) is always Korean.",
+  "명령어와 리본 이름은 플러그인을 껐다 켜면 바뀝니다. 새 책 노트의 섹션 제목도 이 언어로 만들어지고, 이미 만든 책은 원래 언어를 유지합니다.": "Command and ribbon names change after turning the plugin off and on. New book notes get section headings in this language; existing books keep theirs.",
+  "책 노트를 열 때 속성 접기": "Fold properties when opening a book note", "책 정보는 대시보드에 이미 보이므로 노트 위쪽의 속성 영역을 접어 둡니다.": "The dashboard already shows the book info, so the properties at the top of the note start folded.",
   "자동 (Obsidian 언어)": "Automatic (Obsidian language)",
   // errors
   "창을 연 뒤에 노트 내용이 바뀌어 저장하지 않았습니다. 쓴 글을 복사해 두고 창을 다시 열어 주세요.": "Not saved: the note changed after this form was opened. Copy your text and open the form again.",
@@ -102,7 +103,10 @@ let english = false;
 /** `setting` is "ko", "en" or "auto" (follow Obsidian's language). */
 export function setLanguage(setting: string, app: string) { english = (setting === "auto" ? app : setting) !== "ko"; }
 
+export type Lang = "ko" | "en";
+export const uiLang = (): Lang => (english ? "en" : "ko");
+
 /** Text in the current language; {0}, {1} … are replaced by `args`. */
-export const tr = (key: Key, ...args: (string | number)[]) => (english ? EN[key] : key).replace(/\{(\d)\}/g, (_, i) => String(args[i]));
+export const tr = (key: Key, ...args: (string | number)[]) => (english ? EN[key] : key).replace(/\{(\d)\}/g, (_, i: string) => String(args[Number(i)]));
 
 export const translations: Readonly<Record<string, string>> = EN;

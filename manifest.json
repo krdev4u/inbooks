@@ -4,6 +4,7 @@
   "version": "0.14.0",
   "minAppVersion": "1.6.6",
   "description": "Track characters, relationships, key events, and favorite quotes from the novels you read.",
-  "author": "InBooks",
+  "author": "krdev4u",
+  "authorUrl": "https://github.com/krdev4u",
   "isDesktopOnly": false
 }

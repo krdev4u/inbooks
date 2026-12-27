@@ -4,7 +4,7 @@ import * as stub from "./obsidian-stub";
 import { Book, Store, pickBooks, today } from "../src/data";
 import { setLanguage, tr, translations } from "../src/i18n";
 import { BookSuggest, CharacterModal, Form, RelationModal } from "../src/modals";
-import { NEW_BOOK_BODY, getSection, parseQuotes } from "../src/parse";
+import { getSection, newBookBody, parseQuotes } from "../src/parse";
 
 let md = "", fm: any = {};
 const app: any = {
@@ -13,7 +13,7 @@ const app: any = {
 };
 const store = new Store(app, () => "InBooks");
 const book = { file: new (TFile as any)("책.md"), title: "책", layout: {}, status: "reading", summary: "" } as unknown as Book;
-const reset = () => { md = NEW_BOOK_BODY; fm = {}; };
+const reset = () => { md = newBookBody("ko"); fm = {}; };
 
 async function main() {
   // stale free text is refused and nothing is written
@@ -150,7 +150,16 @@ async function main() {
   reset();
   await store.setRelation(book, "가", "나", "friend", "");
   assert.equal(getSection(md, "관계"), "- 가 ↔ 나: 친구");
+  // an English note stays English whatever the UI language is
+  md = newBookBody("en");
   setLanguage("ko", "en");
+  await store.setRelation(book, "Ann", "Bob", "friend", "");
+  await store.saveEvent(book, { loc: "1", key: false, title: "Met", desc: "", people: ["Ann"] });
+  await store.saveQuote(book, { text: "Hi", page: "2", speaker: "Ann", thought: "Good" });
+  await store.saveCharacter(book, { name: "Ann", aliases: [], mbti: "", firstPage: "", summary: "", avatar: "" });
+  await store.saveCharacter(book, { name: "Anna", aliases: [], mbti: "", firstPage: "", summary: "", avatar: "" }, { name: "Ann", raw: "- **Ann**" } as any);
+  assert.equal(getSection(md, "관계"), "- Anna ↔ Bob: Friend");
+  assert.ok(md.includes("(Characters: Anna)") && md.includes("My thoughts: Good") && !/[가-힣]/.test(md));
   assert.equal(tr("저장"), "저장");
   console.log("store ok");
 }

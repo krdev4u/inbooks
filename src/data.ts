@@ -1,11 +1,11 @@
 import { App, TAbstractFile, TFile, TFolder, normalizePath } from "obsidian";
 import {
-  BookEvent, Character, NEW_BOOK_BODY, Parsed, Quote, Relation, absorbStrays, appendItem, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent,
-  formatQuote, formatRelation, getSection, linksIn, pageNum, parseBook, parseCharacters, parseEvents, parseQuotes, parseRelations,
+  BookEvent, Character, Parsed, Quote, Relation, absorbStrays, appendItem, encodeCharacter, encodeEvent, encodeQuote, formatCharacter, formatEvent,
+  formatQuote, formatRelation, getSection, linksIn, newBookBody, noteLang, pageNum, parseBook, parseCharacters, parseEvents, parseQuotes, parseRelations,
   replaceItem, saveText, setSection,
 } from "./parse";
 
-import { Key, tr } from "./i18n";
+import { Key, Lang, tr, uiLang } from "./i18n";
 
 export { REL_TYPES } from "./parse";
 export type { BookEvent, Character, Quote, Relation } from "./parse";
@@ -25,6 +25,8 @@ export interface BookData {
   book: Book; chars: Parsed<Character>; rels: Parsed<Relation>; events: Parsed<BookEvent>; quotes: Parsed<Quote>; plot: string; review: string;
   /** "## x" headings that cut the plot short */
   strays: string[];
+  /** language of the note's headings */
+  lang: Lang;
 }
 export type CharacterInput = Omit<Character, "raw">;
 export type EventInput = Omit<BookEvent, "raw">;
@@ -49,19 +51,22 @@ export function pickBooks(books: Book[], status: string, query: string, sort: So
 }
 
 const CHANGED: Key = "창을 연 뒤에 노트 내용이 바뀌어 저장하지 않았습니다. 쓴 글을 복사해 두고 창을 다시 열어 주세요.";
-const str = (v: unknown) => (v == null ? "" : String(v));
+type Front = Record<string, unknown>;
+/** Frontmatter value as text; a list (e.g. several authors) is joined. */
+const str = (v: unknown): string =>
+  typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : Array.isArray(v) ? v.map(str).join(", ") : "";
 export const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 /** YAML may hand back a Date; keep dates as YYYY-MM-DD strings. */
 const date = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : str(v));
 function parseLayout(v: unknown): Layout {
   try {
-    const j = typeof v === "string" ? JSON.parse(v) : v;
+    const j: unknown = typeof v === "string" ? JSON.parse(v) : v;
     return j && typeof j === "object" && !Array.isArray(j) ? j as Layout : {};
   } catch { return {}; }
 }
 
 /** Writes book info; empty dates are removed rather than stored blank. */
-function writeInfo(fm: any, info: BookInfo) {
+function writeInfo(fm: Front, info: BookInfo) {
   fm.author = info.author;
   fm.status = info.status;
   if (info.status === "finished" && !info.finished) info = { ...info, finished: today() };
@@ -73,7 +78,7 @@ function writeInfo(fm: any, info: BookInfo) {
 export class Store {
   constructor(private app: App, private root: () => string) {}
 
-  private fm(f: TFile) { return this.app.metadataCache.getFileCache(f)?.frontmatter; }
+  private fm(f: TFile): Front | undefined { return this.app.metadataCache.getFileCache(f)?.frontmatter; }
 
   /** Legacy books live in "<title>/<title>.md" next to characters/, events.md … */
   private isLegacy(f: TFile) {
@@ -118,7 +123,7 @@ export class Store {
     });
     if (stale) throw new Error(tr(message));
   }
-  private front(b: Book, fn: (fm: any) => void) { return this.app.fileManager.processFrontMatter(b.file, fn); }
+  private front(b: Book, fn: (fm: Front) => void) { return this.app.fileManager.processFrontMatter(b.file, fn); }
 
   // ── book info (frontmatter) ──
   setInfo(b: Book, info: BookInfo) { return this.front(b, fm => writeInfo(fm, info)); }
@@ -183,18 +188,18 @@ export class Store {
       let out = md;
       for (const r of parseBook(md).rels.items)
         if ((r.a === a && r.b === c) || (r.a === c && r.b === a)) out = replaceItem(out, "관계", r.raw, null) ?? out;
-      return appendItem(out, "관계", formatRelation({ a, b: c, type, note, dir }));
+      return appendItem(out, "관계", formatRelation({ a, b: c, type, note, dir }, noteLang(md)));
     });
   }
   removeRelation(b: Book, r: Relation) { return this.edit(b, md => replaceItem(md, "관계", r.raw, null)); }
 
   // ── 사건 / 명문장 ──
   saveEvent(b: Book, e: EventInput, old?: BookEvent) {
-    return this.edit(b, md => (old ? replaceItem(md, "사건", old.raw, encodeEvent(e)) : appendItem(md, "사건", encodeEvent(e))));
+    return this.edit(b, md => (old ? replaceItem(md, "사건", old.raw, encodeEvent(e, noteLang(md))) : appendItem(md, "사건", encodeEvent(e, noteLang(md)))));
   }
   deleteEvent(b: Book, e: BookEvent) { return this.edit(b, md => replaceItem(md, "사건", e.raw, null)); }
   saveQuote(b: Book, q: QuoteInput, old?: Quote) {
-    return this.edit(b, md => (old ? replaceItem(md, "명문장", old.raw, encodeQuote(q)) : appendItem(md, "명문장", encodeQuote(q), true)));
+    return this.edit(b, md => (old ? replaceItem(md, "명문장", old.raw, encodeQuote(q, noteLang(md))) : appendItem(md, "명문장", encodeQuote(q, noteLang(md)), true)));
   }
   deleteQuote(b: Book, q: Quote) { return this.edit(b, md => replaceItem(md, "명문장", q.raw, null)); }
 
@@ -205,8 +210,8 @@ export class Store {
     const path = normalizePath(root === "/" ? `${title}.md` : `${root}/${title}.md`);
     if (this.app.vault.getAbstractFileByPath(path)) throw new Error(tr("이미 있는 책입니다: {0}", path));
     if (root !== "/" && !this.app.vault.getAbstractFileByPath(root)) await this.app.vault.createFolder(root);
-    const file = await this.app.vault.create(path, NEW_BOOK_BODY);
-    await this.app.fileManager.processFrontMatter(file, fm => { fm.inbooks = "book"; writeInfo(fm, info); });
+    const file = await this.app.vault.create(path, newBookBody(uiLang()));
+    await this.app.fileManager.processFrontMatter(file, (fm: Front) => { fm.inbooks = "book"; writeInfo(fm, info); });
     return file;
   }
 
@@ -239,12 +244,12 @@ export class Store {
         name: f.basename, aliases: Array.isArray(fm.aliases) ? fm.aliases.map(str) : [], firstPage: str(fm.firstPage),
         mbti: "", summary: str(fm.summary), avatar: str(fm.avatar),
       }));
-      for (const r of Array.isArray(fm.relations) ? fm.relations : []) {
+      for (const r of (Array.isArray(fm.relations) ? fm.relations : []) as (Front | null)[]) {
         const to = metadataCache.getFirstLinkpathDest(str(r?.to).replace(/^\[\[|\]\]$/g, "").split("|")[0], f.path)?.basename;
         const key = [f.basename, to].sort().join("\u0000");
         if (!to || pairs.has(key)) continue;
         pairs.add(key);
-        rels.push(formatRelation({ a: f.basename, b: to, type: str(r.type) || "other", note: str(r.note), dir: false }));
+        rels.push(formatRelation({ a: f.basename, b: to, type: str(r?.type) || "other", note: str(r?.note), dir: false }));
       }
       const memo = bodyOf(await vault.read(f));
       if (memo) memos.push(`### ${f.basename}\n\n${memo}`);
@@ -261,7 +266,7 @@ export class Store {
     // quotes: speaker links become plain names
     const quotes = dropH1(await read("quotes.md")).replace(/^(>\s*—\s*p\.[^,\n]*,\s*)\[\[([^\]|]+)[^\]]*\]\]/gm, "$1$2");
 
-    let md = NEW_BOOK_BODY;
+    let md = newBookBody("ko"); // the old structure was only ever written in Korean
     md = setSection(md, "줄거리", await read("plot.md"));
     md = setSection(md, "인물", chars.join("\n"));
     md = setSection(md, "관계", rels.join("\n"));
@@ -276,7 +281,7 @@ export class Store {
     try { layout = parseLayout(JSON.parse(await vault.adapter.read(`${dir.path}/layout.json`))); } catch { /* no layout yet */ }
     const oldFm = { ...(this.fm(b.file) ?? {}) };
     const file = await vault.create(path, md);
-    await this.app.fileManager.processFrontMatter(file, fm => {
+    await this.app.fileManager.processFrontMatter(file, (fm: Front) => {
       Object.assign(fm, oldFm);
       delete fm.layout;
       if (Object.keys(layout).length) fm.layout = JSON.stringify(layout);
@@ -296,12 +301,13 @@ export class Store {
 /** After a rename: update 관계 lines, 사건 people and 명문장 speakers that use the old name. */
 function renameEverywhere(md: string, from: string, to: string): string {
   let out = md;
+  const lang = noteLang(md);
   const swap = (n: string) => (n === from ? to : n);
   for (const r of parseRelations(getSection(out, "관계")).items)
-    if (r.a === from || r.b === from) out = replaceItem(out, "관계", r.raw, formatRelation({ ...r, a: swap(r.a), b: swap(r.b) })) ?? out;
+    if (r.a === from || r.b === from) out = replaceItem(out, "관계", r.raw, formatRelation({ ...r, a: swap(r.a), b: swap(r.b) }, lang)) ?? out;
   for (const e of parseEvents(getSection(out, "사건")).items)
-    if (e.people.includes(from)) out = replaceItem(out, "사건", e.raw, formatEvent({ ...e, people: e.people.map(swap) })) ?? out;
+    if (e.people.includes(from)) out = replaceItem(out, "사건", e.raw, formatEvent({ ...e, people: e.people.map(swap) }, lang)) ?? out;
   for (const q of parseQuotes(getSection(out, "명문장")).items)
-    if (q.speaker === from) out = replaceItem(out, "명문장", q.raw, formatQuote({ ...q, speaker: to })) ?? out;
+    if (q.speaker === from) out = replaceItem(out, "명문장", q.raw, formatQuote({ ...q, speaker: to }, lang)) ?? out;
   return out;
 }

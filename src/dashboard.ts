@@ -1,11 +1,11 @@
 import cytoscape from "cytoscape";
-import { MarkdownRenderChild, MarkdownRenderer, Menu, Notice, Platform, debounce, setIcon } from "obsidian";
+import { MarkdownRenderChild, MarkdownRenderer, Menu, Platform, debounce, setIcon } from "obsidian";
 import { avatarUri } from "./avatars";
 import { Book, BookData, Character, Layout, REL_TYPES, Relation, STATUS, statusOf } from "./data";
 import type InBooksPlugin from "./main";
-import { ConfirmModal, stars } from "./modals";
-import { BookEvent, Parsed, Quote, matchesName, unknownNames } from "./parse";
-import { tr } from "./i18n";
+import { ConfirmModal, report, stars } from "./modals";
+import { BookEvent, Parsed, Quote, Section, heading, matchesName, unknownNames } from "./parse";
+import { Lang, tr } from "./i18n";
 
 const SKIP_NOTE = (n: number, sec: string) => tr("## {0} 섹션에서 형식이 맞지 않는 줄 {1}개를 건너뛰었습니다. 노트 내용은 그대로입니다.", sec, n);
 
@@ -14,7 +14,7 @@ type Tab = (typeof TABS)[number][0];
 
 /** Resolve a CSS variable to a concrete rgb() string (theme vars may hold var()/calc() that cytoscape can't parse). */
 function cssColor(name: string): string {
-  const probe = document.body.createDiv();
+  const probe = activeDocument.body.createDiv();
   probe.style.color = `var(${name})`;
   const c = getComputedStyle(probe).color;
   probe.remove();
@@ -22,7 +22,7 @@ function cssColor(name: string): string {
 }
 
 /** Markdown → one plain line for previews. */
-const plain = (md: string) => md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b ?? a).replace(/[*_`#>~]+/g, "").replace(/\s+/g, " ").trim();
+const plain = (md: string) => md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a: string, b?: string) => b ?? a).replace(/[*_`#>~]+/g, "").replace(/\s+/g, " ").trim();
 
 const relLabel = (r: Relation) => `${tr((REL_TYPES[r.type] ?? REL_TYPES.other).label)}${r.note ? ` · ${r.note}` : ""}`;
 
@@ -60,14 +60,12 @@ export class Dashboard extends MarkdownRenderChild {
       if (this.ownLayouts.has(layout) && contentKey(md, rest) === this.shown) return;
       this.refresh();
     }));
-    this.render();
+    report(this.render());
   }
   onunload() { this.teardown(); }
 
   private teardown() { this.ro?.disconnect(); this.ro = null; this.cy?.destroy(); this.cy = null; }
   private book() { return this.plugin.store.bookOf(this.plugin.app.vault.getAbstractFileByPath(this.sourcePath)); }
-  /** Run a store action; a failure (e.g. the note changed meanwhile) is shown instead of thrown away. */
-  private run(p: Promise<unknown>) { p.catch(e => new Notice(e instanceof Error ? e.message : String(e))); }
 
   private gen = 0;
   private async render() {
@@ -111,13 +109,13 @@ export class Dashboard extends MarkdownRenderChild {
     pill.onclick = () => {
       const menu = new Menu(), at = pill.getBoundingClientRect(); // at the badge, so it also works from the keyboard
       for (const [k, label] of Object.entries(STATUS))
-        menu.addItem(i => i.setTitle(tr(label)).setChecked(k === cur).onClick(() => { if (k !== cur) this.run(this.plugin.store.setStatus(book, k)); }));
+        menu.addItem(i => i.setTitle(tr(label)).setChecked(k === cur).onClick(() => { if (k !== cur) report(this.plugin.store.setStatus(book, k)); }));
       menu.showAtPosition({ x: at.left, y: at.bottom + 4 }, pill.doc);
     };
     const dates = [[tr("출판"), book.published], [tr("시작"), book.started], [tr("완료"), book.finished]].filter(([, d]) => d);
     if (dates.length) meta.createSpan({ cls: "inbooks-dates", text: dates.map(([k, d]) => `${k} ${d}`).join(" · ") });
     iconButton(meta, "pencil", tr("책 정보 편집 (저자·상태·날짜)")).onclick = () => this.plugin.editBook(book);
-    stars(head.createDiv("inbooks-rating"), book.rating, n => this.run(this.plugin.store.setRating(book, n === book.rating ? 0 : n)));
+    stars(head.createDiv("inbooks-rating"), book.rating, n => report(this.plugin.store.setRating(book, n === book.rating ? 0 : n)));
 
     // tabs (with counts) + the actions that fit the current tab
     const count: Partial<Record<Tab, number>> = { characters: chars.length, events: events.items.length, quotes: quotes.items.length };
@@ -128,14 +126,14 @@ export class Dashboard extends MarkdownRenderChild {
       b.createSpan({ text: tr(label) });
       if (count[k]) b.createSpan({ cls: "inbooks-count", text: String(count[k]) });
       b.toggleClass("is-active", k === this.tab);
-      b.onclick = () => { this.tab = k; this.render(); };
+      b.onclick = () => { this.tab = k; report(this.render()); };
     }
     const actions = bar.createDiv("inbooks-actions");
-    const act = (icon: string, text: string, fn: () => void) => {
+    const act = (icon: string, text: string, fn: () => unknown) => {
       const b = actions.createEl("button", { cls: "inbooks-action" });
       setIcon(b.createSpan(), icon);
       b.createSpan({ text });
-      b.onclick = fn;
+      b.onclick = () => report(fn());
     };
     const p = this.plugin;
     if (this.tab === "overview" || this.tab === "characters") act("user-plus", tr("인물"), () => p.addCharacter(book));
@@ -149,16 +147,16 @@ export class Dashboard extends MarkdownRenderChild {
     if (this.tab === "overview") this.overview(panel, data);
     else if (this.tab === "plot") this.plot(panel, data);
     else if (this.tab === "characters") this.characters(panel, data);
-    else if (this.tab === "events") this.events(panel, book, chars, events);
-    else if (this.tab === "quotes") this.quotes(panel, book, quotes);
+    else if (this.tab === "events") this.events(panel, book, chars, events, data.lang);
+    else if (this.tab === "quotes") this.quotes(panel, book, quotes, data.lang);
     else this.review(panel, book, review);
   }
 
-  private empty(panel: HTMLElement, icon: string, text: string, button: string, fn: () => void) {
+  private empty(panel: HTMLElement, icon: string, text: string, button: string, fn: () => unknown) {
     const box = panel.createDiv("inbooks-empty");
     setIcon(box.createDiv("inbooks-empty-icon"), icon);
     box.createDiv({ text });
-    box.createEl("button", { cls: "mod-cta", text: button }).onclick = fn;
+    box.createEl("button", { cls: "mod-cta", text: button }).onclick = () => report(fn());
   }
 
   /** A titled block on the overview page, with an optional "전체 보기" link to its tab. */
@@ -166,7 +164,7 @@ export class Dashboard extends MarkdownRenderChild {
     const box = panel.createDiv(`inbooks-section ${cls}`);
     const head = box.createDiv("inbooks-mini-head");
     head.createSpan({ text: title });
-    if (tab) head.createEl("button", { cls: "inbooks-link", text: tr("전체 보기") }).onclick = () => { this.tab = tab; this.render(); };
+    if (tab) head.createEl("button", { cls: "inbooks-link", text: tr("전체 보기") }).onclick = () => { this.tab = tab; report(this.render()); };
     return box;
   }
 
@@ -197,12 +195,12 @@ export class Dashboard extends MarkdownRenderChild {
 
     const pl = this.section(panel, tr("줄거리"), plot.trim() ? "plot" : null);
     if (plot.trim()) pl.createDiv({ cls: "inbooks-plot-preview", text: plain(plot) });
-    else pl.createEl("button", { cls: "inbooks-mini-empty", text: tr("＋ 줄거리 쓰기") }).onclick = () => p.writePlot(book);
+    else pl.createEl("button", { cls: "inbooks-mini-empty", text: tr("＋ 줄거리 쓰기") }).onclick = () => report(p.writePlot(book));
 
     this.graph(this.section(panel, tr("관계도"), "characters", "inbooks-graph-section"), data);
 
     const ev = this.section(panel, events.length ? tr("사건 {0}", events.length) : tr("사건"), events.length ? "events" : null);
-    if (!events.length) ev.createEl("button", { cls: "inbooks-mini-empty", text: tr("＋ 사건 기록") }).onclick = () => p.addEvent(book);
+    if (!events.length) ev.createEl("button", { cls: "inbooks-mini-empty", text: tr("＋ 사건 기록") }).onclick = () => report(p.addEvent(book));
     let active: HTMLElement | null = null;
     const evHead = ev.firstElementChild as HTMLElement, all = evHead.lastElementChild; // [title, 핵심만, 전체 보기]
     const toggle = this.keyToggle(evHead, ev, events, () => {
@@ -231,7 +229,7 @@ export class Dashboard extends MarkdownRenderChild {
     }
 
     const qs = this.section(panel, quotes.length ? tr("명문장 {0}", quotes.length) : tr("명문장"), quotes.length ? "quotes" : null);
-    if (!quotes.length) qs.createEl("button", { cls: "inbooks-mini-empty", text: tr("＋ 명문장 저장") }).onclick = () => p.addQuote(book);
+    if (!quotes.length) qs.createEl("button", { cls: "inbooks-mini-empty", text: tr("＋ 명문장 저장") }).onclick = () => report(p.addQuote(book));
     for (const q of quotes) {
       // tapping a quote unfolds all of it
       const row = qs.createEl("button", { cls: "inbooks-mini-event inbooks-mini-quote", attr: { "aria-expanded": "false" } });
@@ -251,10 +249,10 @@ export class Dashboard extends MarkdownRenderChild {
     }
 
     const rv = this.section(panel, tr("서평"), review.trim() || book.rating ? "review" : null);
-    if (!review.trim() && !book.rating) rv.createEl("button", { cls: "inbooks-mini-empty", text: tr("＋ 서평 쓰기") }).onclick = () => p.writeReview(book);
+    if (!review.trim() && !book.rating) rv.createEl("button", { cls: "inbooks-mini-empty", text: tr("＋ 서평 쓰기") }).onclick = () => report(p.writeReview(book));
     else {
       const row = rv.createDiv("inbooks-mini-event inbooks-mini-review");
-      stars(row, book.rating, n => this.run(p.store.setRating(book, n === book.rating ? 0 : n)));
+      stars(row, book.rating, n => report(p.store.setRating(book, n === book.rating ? 0 : n)));
       if (review.trim()) row.createSpan({ cls: "inbooks-mini-title", text: plain(review) });
     }
   }
@@ -262,9 +260,9 @@ export class Dashboard extends MarkdownRenderChild {
   // ── 줄거리 ────────────────────────────────────────────
   private plot(panel: HTMLElement, { book, plot: text, strays }: BookData) {
     if (strays.length) this.warn(panel, tr("노트에 직접 쓴 제목(## {0}) 아래의 글은 줄거리에 보이지 않습니다.", strays.join(", ## ")),
-      tr("줄거리에 포함"), () => this.run(this.plugin.store.absorbStrays(book)));
+      tr("줄거리에 포함"), () => report(this.plugin.store.absorbStrays(book)));
     if (!text.trim()) return this.empty(panel, "book-open", tr("줄거리를 적어 두면 나중에 이야기를 빠르게 떠올릴 수 있습니다."), tr("줄거리 쓰기"), () => this.plugin.writePlot(book));
-    MarkdownRenderer.render(this.plugin.app, text, panel.createDiv("inbooks-review-body"), this.sourcePath, this);
+    report(MarkdownRenderer.render(this.plugin.app, text, panel.createDiv("inbooks-review-body"), this.sourcePath, this));
   }
 
   // ── 관계도 ─────────────────────────────────────────────
@@ -358,7 +356,7 @@ export class Dashboard extends MarkdownRenderChild {
         Object.assign(saved, pos);
         book.layout = { ...saved }; // not redrawn, so keep this copy current (renaming a character writes it back)
         this.ownLayouts.add(JSON.stringify(saved));
-        this.run(store.saveLayout(book, saved));
+        report(store.saveLayout(book, saved));
       };
       // Deterministic: start from a circle in story order (no randomness), so the same data always gives the same picture.
       const layout = (reset: boolean) => {
@@ -375,7 +373,7 @@ export class Dashboard extends MarkdownRenderChild {
           ? { name: "cose", animate: false, randomize: false, boundingBox: { x1: 0, y1: 0, w: 1.4 * side, h: side }, // fixed box: same result on any screen size
              nodeDimensionsIncludeLabels: true, idealEdgeLength: () => 130, nodeRepulsion: () => 9000, padding: 40 }
           : { name: "preset", padding: 80 };
-        const l = cy.layout(opts as cytoscape.LayoutOptions);
+        const l = cy.layout(opts);
         l.one("layoutstop", () => { placed.unlock(); fit(); save(); });
         l.run();
       };
@@ -403,7 +401,7 @@ export class Dashboard extends MarkdownRenderChild {
         const on = this.relFilter;
         cy.elements().removeClass("off unrelated");
         if (on.size) {
-          cy.edges().filter(e => !on.has(e.data("type"))).addClass("off");
+          cy.edges().filter(e => !on.has(e.data("type") as string)).addClass("off");
           cy.nodes().filter(n => !n.connectedEdges().not(".off").length).addClass("unrelated");
         }
         for (const [t, item] of legendItems) {
@@ -432,15 +430,16 @@ export class Dashboard extends MarkdownRenderChild {
       linkBtn.onclick = () => setConnect(!connecting);
 
       cy.on("tap", e => {
-        const id = e.target !== cy ? (e.target.id() as string) : null;
+        const hit = e.target === cy ? null : e.target as cytoscape.SingularElementArgument;
+        const id = hit?.id() ?? null;
         if (!connecting) return focus(id);
-        if (!id || !e.target.isNode()) return setConnect(true);
+        if (!id || !hit?.isNode()) return setConnect(true);
         if (!from || from === id) return setConnect(true, id);
         const a = from;
         setConnect(false);
-        this.plugin.addRelation(book, a, id);
+        report(this.plugin.addRelation(book, a, id));
       });
-      cy.on("dbltap", "node", e => { const ch = byName(e.target.id()); if (ch) this.plugin.editCharacter(book, ch); });
+      cy.on("dbltap", "node", e => { const ch = byName((e.target as cytoscape.NodeSingular).id()); if (ch) this.plugin.editCharacter(book, ch); });
       cy.on("dragfree", "node", save);
       fitBtn.onclick = () => cy.animate({ fit: { eles: cy.elements(), padding: 40 }, duration: 250 });
       relayoutBtn.onclick = () => layout(true);
@@ -456,7 +455,7 @@ export class Dashboard extends MarkdownRenderChild {
 
   private deleteRelation(book: Book, r: Relation) {
     new ConfirmModal(this.plugin.app, tr("‘{0} – {1}’ 관계({2})를 삭제할까요?", r.a, r.b, relLabel(r)),
-      () => this.run(this.plugin.store.removeRelation(book, r))).open();
+      () => report(this.plugin.store.removeRelation(book, r))).open();
   }
 
   private showRelation(info: HTMLElement, book: Book, rel: Relation, chars: Character[]) {
@@ -472,7 +471,7 @@ export class Dashboard extends MarkdownRenderChild {
     }
     const btns = info.createDiv("inbooks-info-actions");
     btns.createEl("button", { cls: "mod-warning", text: tr("관계 삭제") }).onclick = () => this.deleteRelation(book, rel);
-    btns.createEl("button", { text: tr("관계 변경") }).onclick = () => this.plugin.addRelation(book, rel.a, rel.b);
+    btns.createEl("button", { text: tr("관계 변경") }).onclick = () => report(this.plugin.addRelation(book, rel.a, rel.b));
   }
 
   private showInfo(info: HTMLElement, data: BookData, c: Character | undefined) {
@@ -495,7 +494,7 @@ export class Dashboard extends MarkdownRenderChild {
     }
     this.appearances(body, c, data, true);
     const btns = info.createDiv("inbooks-info-actions");
-    btns.createEl("button", { text: tr("관계 추가") }).onclick = () => this.plugin.addRelation(book, c.name);
+    btns.createEl("button", { text: tr("관계 추가") }).onclick = () => report(this.plugin.addRelation(book, c.name));
     btns.createEl("button", { cls: "mod-cta", text: tr("인물 편집") }).onclick = () => this.plugin.editCharacter(book, c);
   }
 
@@ -516,10 +515,10 @@ export class Dashboard extends MarkdownRenderChild {
     for (const q of quotes) row(q.page && `p.${q.page}`, plain(q.text), "is-quote");
   }
 
-  private warn(panel: HTMLElement, text: string, button: string, fn: () => void) {
+  private warn(panel: HTMLElement, text: string, button: string, fn: () => unknown) {
     const box = panel.createDiv("inbooks-warn");
     box.createSpan({ text });
-    box.createEl("button", { text: button }).onclick = fn;
+    box.createEl("button", { text: button }).onclick = () => report(fn());
   }
   /** Relations naming someone who is not a character are not drawn: say so and offer to add them. */
   private unknown(panel: HTMLElement, { book, chars, rels }: BookData) {
@@ -530,8 +529,8 @@ export class Dashboard extends MarkdownRenderChild {
   // ── 인물 ──────────────────────────────────────────────
   private characters(panel: HTMLElement, data: BookData) {
     const { book, chars, rels } = data;
-    this.skipped(panel, chars.skipped, "인물");
-    this.skipped(panel, rels.skipped, "관계");
+    this.skipped(panel, chars.skipped, "인물", data.lang);
+    this.skipped(panel, rels.skipped, "관계", data.lang);
     this.unknown(panel, data);
     if (!chars.items.length) return this.empty(panel, "users", tr("아직 인물이 없습니다."), tr("첫 인물 추가"), () => this.plugin.addCharacter(book));
     const search = panel.createEl("input", { cls: "inbooks-search", type: "search", value: this.query, placeholder: tr("이름 · 별칭으로 찾기"), attr: { "aria-label": tr("인물 찾기") } });
@@ -562,18 +561,18 @@ export class Dashboard extends MarkdownRenderChild {
   }
 
   /** ✏️ / 🗑 buttons; delete asks first. */
-  private editDelete(el: HTMLElement, edit: () => void, confirm: string, del: () => Promise<unknown>) {
-    iconButton(el, "pencil", tr("편집")).onclick = edit;
-    iconButton(el, "trash-2", tr("삭제")).onclick = () => new ConfirmModal(this.plugin.app, confirm, () => this.run(del())).open();
+  private editDelete(el: HTMLElement, edit: () => unknown, confirm: string, del: () => Promise<unknown>) {
+    iconButton(el, "pencil", tr("편집")).onclick = () => report(edit());
+    iconButton(el, "trash-2", tr("삭제")).onclick = () => new ConfirmModal(this.plugin.app, confirm, del).open();
   }
 
-  private skipped(panel: HTMLElement, n: number, sec: string) {
-    if (n) panel.createDiv({ cls: "inbooks-warn", text: SKIP_NOTE(n, sec) });
+  private skipped(panel: HTMLElement, n: number, sec: Section, lang: Lang) {
+    if (n) panel.createDiv({ cls: "inbooks-warn", text: SKIP_NOTE(n, heading(sec, lang)) });
   }
 
   // ── 사건 ──────────────────────────────────────────────
-  private events(panel: HTMLElement, book: Book, chars: Character[], { items, skipped }: Parsed<BookEvent>) {
-    this.skipped(panel, skipped, "사건");
+  private events(panel: HTMLElement, book: Book, chars: Character[], { items, skipped }: Parsed<BookEvent>, lang: Lang) {
+    this.skipped(panel, skipped, "사건", lang);
     if (!items.length) return this.empty(panel, "flag", tr("아직 기록한 사건이 없습니다."), tr("첫 사건 기록"), () => this.plugin.addEvent(book));
     const filter = panel.createDiv("inbooks-filter");
     const list = panel.createEl("ol", "inbooks-timeline");
@@ -586,7 +585,7 @@ export class Dashboard extends MarkdownRenderChild {
       if (e.key) setIcon(head.createSpan({ cls: "inbooks-key", attr: { "aria-label": tr("핵심 사건") } }), "star");
       this.editDelete(head.createDiv("inbooks-item-actions"), () => this.plugin.editEvent(book, e),
         tr("사건 ‘{0}’을(를) 삭제할까요?", e.title), () => this.plugin.store.deleteEvent(book, e));
-      if (e.desc) MarkdownRenderer.render(this.plugin.app, e.desc, li.createDiv("inbooks-event-desc"), this.sourcePath, this);
+      if (e.desc) report(MarkdownRenderer.render(this.plugin.app, e.desc, li.createDiv("inbooks-event-desc"), this.sourcePath, this));
       const people = peopleOf(e, chars);
       if (people.length) {
         const row = li.createDiv("inbooks-people");
@@ -601,8 +600,8 @@ export class Dashboard extends MarkdownRenderChild {
   }
 
   // ── 명문장 ────────────────────────────────────────────
-  private quotes(panel: HTMLElement, book: Book, { items, skipped }: Parsed<Quote>) {
-    this.skipped(panel, skipped, "명문장");
+  private quotes(panel: HTMLElement, book: Book, { items, skipped }: Parsed<Quote>, lang: Lang) {
+    this.skipped(panel, skipped, "명문장", lang);
     if (!items.length) return this.empty(panel, "quote", tr("아직 저장한 명문장이 없습니다."), tr("첫 명문장 저장"), () => this.plugin.addQuote(book));
     const list = panel.createDiv("inbooks-quotes");
     for (const q of items) {
@@ -622,9 +621,9 @@ export class Dashboard extends MarkdownRenderChild {
     if (!text.trim() && !book.rating) return this.empty(panel, "pencil", tr("다 읽었다면 별점과 서평을 남겨 보세요."), tr("서평 쓰기"), () => this.plugin.writeReview(book));
     const box = panel.createDiv("inbooks-review");
     const top = box.createDiv("inbooks-review-score");
-    stars(top, book.rating, n => this.run(this.plugin.store.setRating(book, n === book.rating ? 0 : n)));
+    stars(top, book.rating, n => report(this.plugin.store.setRating(book, n === book.rating ? 0 : n)));
     top.createSpan({ cls: "inbooks-sub", text: book.rating ? `${book.rating} / 5` : tr("별점 없음") });
-    if (text.trim()) MarkdownRenderer.render(this.plugin.app, text, box.createDiv("inbooks-review-body"), this.sourcePath, this);
+    if (text.trim()) report(MarkdownRenderer.render(this.plugin.app, text, box.createDiv("inbooks-review-body"), this.sourcePath, this));
   }
 }
 
