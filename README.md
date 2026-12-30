@@ -9,7 +9,7 @@ Track characters, relationships, key events, and favorite quotes from the novels
 ## Features
 
 - **Summary**: the whole book on one screen, from the summary and plot to the relationship graph, events, quotes, and review. Click an event to highlight its characters in the graph.
-- **Characters**: name, aliases, one-line description, first appearance, optional MBTI, and a built-in avatar.
+- **Characters**: name, aliases, one-line description, first appearance, optional MBTI, and a built-in avatar (a drawing or an emoji, for each age group).
 - **Relationship graph**: drag characters to arrange them, connect two of them with the link button, and click the legend to show only some types. A relationship can be mutual or one-way. The layout is saved in the note.
 - **Events**: a timeline in page order. Mark key events and show only those.
 - **Quotes**: the quote with an optional page, speaker, and your own thoughts. You can also select text in any note and choose **Save as InBooks quote** from the context menu.
@@ -86,7 +86,7 @@ MIT. The avatars are original work under the same license. InBooks includes [Cyt
 | **사건** | 페이지 순 타임라인, ★ 핵심 사건 강조, **핵심만** 보기, 관련 인물 표시. ✏️ 수정 · 🗑 삭제 |
 | **명문장** | 좋은 문장을 페이지 번호(선택) · 말한 인물 · 내 생각과 함께 저장. ✏️ 수정 · 🗑 삭제 |
 | **서평** | 별점 1~5개와 서평 |
-| **인물** | 이름 · 별칭 · MBTI(선택) · 한 줄 소개 · 첫 등장 페이지. 아바타는 남/여(연령대 5 × 6종 = 60개 그림) 또는 **존재**(사람이 아닌 존재: 그 존재를 대표하는 표정 이모지 30개 — 기쁨 · 분노 · 슬픔/두려움 · 생각/냉소 · 신비) 중 클릭으로 선택 |
+| **인물** | 이름 · 별칭 · MBTI(선택) · 한 줄 소개 · 첫 등장 페이지. 아바타는 남/여(연령대 5 × 6종, **그림** 60개 또는 **이모지** 60개) 또는 **존재**(사람이 아닌 존재: 그 존재를 대표하는 표정 이모지 30개 — 기쁨 · 분노 · 슬픔/두려움 · 생각/냉소 · 신비) 중 클릭으로 선택 |
 
 - **책 목록**: 리본의 책장 아이콘 또는 커맨드 **책 목록 보기**. 상태별로 거르고, 제목·저자로 찾고, 최근 수정·제목·별점·완료일 순으로 정렬합니다.
 - **관계도**: 이름 아래 괄호 안에 MBTI가 보입니다(입력한 인물만). 인물을 누르면 정보와 그 인물이 나온 사건·명문장, 관계선을 누르면 변경/삭제, 🔗 연결 버튼 → 두 인물을 차례로 누르면 관계 설정. 두 인물 사이 관계는 1개이고, 짝사랑처럼 한쪽 방향이면 화살표로 표시합니다. 범례를 누르면 그 관계만 보입니다. 옮긴 배치는 책 노트에 저장되어 모든 기기에서 같게 보입니다.

@@ -154,10 +154,12 @@ assert.ok(appendItem("## Plot\n\nx\n", "사건", enEvent).includes("## Events"),
 
 // ── avatars: every one distinct, ids round-trip, bad ids fall back ──
 const svgs = new Set<string>();
-for (const [g] of GENDERS) for (const [a] of AGES) for (let v = 0; v < VARIANTS; v++) {
+for (const [g] of GENDERS) for (const [a] of AGES) for (let v = 0; v < (g === "other" ? 1 : 2) * VARIANTS; v++) {
   assert.deepEqual(parseAvatarId(avatarId(g, a, v)), { g, a, v });
   svgs.add(avatarSvg(avatarId(g, a, v)));
 }
-assert.equal(svgs.size, GENDERS.length * AGES.length * VARIANTS);
+assert.equal(svgs.size, (2 * 2 + 1) * AGES.length * VARIANTS);
+assert.equal(avatarId("female", "teen", VARIANTS), "builtin:female-teen-e1");
+assert.equal(avatarId("other", "teen", VARIANTS + 2), "builtin:other-teen-03", "존재 has no emoji style of its own");
 assert.deepEqual(parseAvatarId("nope"), { g: "other", a: "young", v: 0 });
 console.log("ok");

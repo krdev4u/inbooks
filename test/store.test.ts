@@ -123,6 +123,7 @@ async function main() {
   const look = (...a: any[]) => { const c = new (CharacterModal as any)(app, store, book, ...a); return [c.g, c.a, c.v]; };
   assert.deepEqual(look(), ["male", "young", 0]);
   assert.deepEqual(look(undefined, "builtin:female-senior-06"), ["female", "senior", 0]);
+  assert.deepEqual(look(undefined, "builtin:female-senior-e6"), ["female", "senior", 6], "the emoji style is kept");
   assert.deepEqual(look({ name: "가", aliases: [], avatar: "builtin:other-teen-03" }, "builtin:male-young-01"), ["other", "teen", 2]);
 
   // book list: reading first (also when the status is missing), order otherwise kept

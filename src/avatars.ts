@@ -1,5 +1,5 @@
 // Built-in avatars, drawn in code (own work, no third-party license). id: "builtin:<gender>-<age>-0<variant>"
-// 남/여 are drawn faces; 존재 ("other") is a non-human being shown as a face emoji (age × variant just picks one of 30).
+// 남/여 are drawn faces, or person emoji ("builtin:<gender>-<age>-e<variant>", variant index VARIANTS and up); 존재 ("other") is a non-human being shown as a face emoji (age × variant just picks one of 30).
 
 export const GENDERS = [["male", "남"], ["female", "여"], ["other", "존재"]] as const;
 export const AGES = [["child", "어린이"], ["teen", "청소년"], ["young", "청년"], ["middle", "중년"], ["senior", "노년"]] as const;
@@ -7,19 +7,19 @@ export type Gender = (typeof GENDERS)[number][0];
 export type Age = (typeof AGES)[number][0];
 export const VARIANTS = 6;
 
-export const avatarId = (g: Gender, a: Age, v: number) => `builtin:${g}-${a}-0${v + 1}`;
+export const avatarId = (g: Gender, a: Age, v: number) => `builtin:${g}-${a}-${v < VARIANTS || g === "other" ? "0" : "e"}${v % VARIANTS + 1}`;
 
 export function parseAvatarId(id: unknown): { g: Gender; a: Age; v: number } {
-  const m = typeof id === "string" ? id.match(/^builtin:(\w+)-(\w+)-0(\d)$/) : null;
+  const m = typeof id === "string" ? id.match(/^builtin:(\w+)-(\w+)-([0e])(\d)$/) : null;
   const g = GENDERS.find(x => x[0] === m?.[1])?.[0] ?? "other";
   const a = AGES.find(x => x[0] === m?.[2])?.[0] ?? "young";
-  const v = m ? Math.min(Math.max(Number(m[3]) - 1, 0), VARIANTS - 1) : 0;
+  const v = m ? Math.min(Math.max(Number(m[4]) - 1, 0), VARIANTS - 1) + (m[3] === "e" && g !== "other" ? VARIANTS : 0) : 0;
   return { g, a, v };
 }
 
 type Hair = "part" | "crop" | "spiky" | "curly" | "longM" | "long" | "wavy" | "bob" | "ponytail" | "bun"
-  | "curlyLong" | "undercut" | "beanie" | "bald" | "perm";
-type Cloth = "tee" | "collar" | "vneck" | "sweater" | "hoodie" | "suit" | "dress";
+  | "curlyLong" | "undercut" | "beanie" | "bald" | "perm" | "bowl" | "pigtails" | "receding";
+type Cloth = "tee" | "collar" | "vneck" | "sweater" | "hoodie" | "suit" | "dress" | "overalls" | "uniform" | "cardigan";
 type Acc = "glasses" | "earrings" | "freckles" | "beard" | "headband" | "pin" | "tie";
 interface Look { hair: Hair; hc: number; skin: number; cloth: Cloth; color: string; acc?: Acc[]; extra?: string }
 
@@ -48,7 +48,39 @@ const LOOKS: Record<Exclude<Gender, "other">, Look[]> = {
   ],
 };
 
-const SENIOR_HAIR: Partial<Record<Hair, Hair>> = { long: "bun", ponytail: "perm", curlyLong: "perm", wavy: "perm", longM: "part", spiky: "crop", undercut: "crop" };
+// Hair and clothes per age, so each age has its own silhouette. 청년 is the look itself.
+const STYLES: Record<Exclude<Gender, "other">, Partial<Record<Age, { hair: Hair[]; cloth: Cloth[] }>>> = {
+  male: {
+    child: { hair: ["bowl", "crop", "curly", "spiky", "bowl", "crop"], cloth: ["overalls", "tee", "overalls", "tee", "overalls", "tee"] },
+    teen: { hair: ["undercut", "beanie", "curly", "spiky", "longM", "undercut"], cloth: ["uniform", "hoodie", "hoodie", "uniform", "hoodie", "uniform"] },
+    middle: { hair: ["receding", "crop", "crop", "part", "receding", "part"], cloth: ["suit", "collar", "sweater", "collar", "collar", "suit"] },
+    senior: { hair: ["bald", "crop", "perm", "receding", "longM", "bald"], cloth: ["cardigan", "collar", "cardigan", "sweater", "cardigan", "suit"] },
+  },
+  female: {
+    child: { hair: ["pigtails", "ponytail", "pigtails", "bob", "pigtails", "wavy"], cloth: ["overalls", "tee", "tee", "overalls", "overalls", "dress"] },
+    teen: { hair: ["long", "ponytail", "curlyLong", "bob", "bun", "wavy"], cloth: ["uniform", "hoodie", "hoodie", "uniform", "hoodie", "uniform"] },
+    middle: { hair: ["bob", "perm", "perm", "bob", "bun", "longM"], cloth: ["suit", "vneck", "sweater", "collar", "suit", "dress"] },
+    senior: { hair: ["bun", "perm", "perm", "bob", "bun", "perm"], cloth: ["cardigan", "cardigan", "sweater", "cardigan", "cardigan", "dress"] },
+  },
+};
+
+/** 남/여 as emoji: six per gender and age. */
+export const PEOPLE: Record<Exclude<Gender, "other">, Record<Age, string[]>> = {
+  male: {
+    child: ["👦", "👦🏻", "👦🏼", "👦🏽", "👦🏾", "👦🏿"],
+    teen: ["👨🏻‍🎓", "👨🏽‍🎓", "👨🏿‍🎓", "👱🏻‍♂️", "👨🏼‍🎤", "👨🏻‍💻"],
+    young: ["👨🏻", "👨🏽", "👨🏿", "👨🏻‍🦱", "👨🏼‍🦰", "👨🏽‍🍳"],
+    middle: ["🧔🏻", "🧔🏽", "🧔🏿", "👨🏻‍💼", "👨🏽‍🏫", "👨🏼‍🦲"],
+    senior: ["👴", "👴🏻", "👴🏽", "👴🏿", "👨🏻‍🦳", "👨🏽‍🦳"],
+  },
+  female: {
+    child: ["👧", "👧🏻", "👧🏼", "👧🏽", "👧🏾", "👧🏿"],
+    teen: ["👩🏻‍🎓", "👩🏽‍🎓", "👩🏿‍🎓", "👱🏻‍♀️", "👩🏼‍🎤", "👩🏻‍💻"],
+    young: ["👩🏻", "👩🏽", "👩🏿", "👩🏻‍🦱", "👩🏼‍🦰", "👩🏽‍🍳"],
+    middle: ["👩🏻‍💼", "👩🏽‍💼", "👩🏿‍💼", "👩🏻‍🏫", "👩🏽‍⚕️", "🧕🏼"],
+    senior: ["👵", "👵🏻", "👵🏽", "👵🏿", "👩🏻‍🦳", "👩🏽‍🦳"],
+  },
+};
 
 /** 존재: the being's strongest trait as a face — 6 per row (기쁨 · 분노 · 슬픔/두려움 · 생각/냉소 · 신비/기묘), 30 in all. */
 export const BEINGS = [
@@ -60,12 +92,10 @@ export const BEINGS = [
 ];
 const BEING_BG = [["#fff8d6", "#ffe38a"], ["#ffe1dc", "#ff9f8f"], ["#e0efff", "#9cc4f0"], ["#ecebe6", "#c9c5b8"], ["#efe6ff", "#c2a8f0"]];
 
-function beingSvg(a: Age, v: number) {
-  const row = AGES.findIndex(x => x[0] === a);
-  const [c1, c2] = BEING_BG[row];
+function emojiSvg(emoji: string, [c1, c2]: string[]) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><radialGradient id="b" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></radialGradient></defs>`
     + `<circle cx="32" cy="32" r="32" fill="url(#b)"/>`
-    + `<text x="32" y="34" font-size="36" text-anchor="middle" dominant-baseline="central" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">${BEINGS[row * VARIANTS + v]}</text></svg>`;
+    + `<text x="32" y="34" font-size="36" text-anchor="middle" dominant-baseline="central" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">${emoji}</text></svg>`;
 }
 
 const f = (n: number) => +n.toFixed(1);
@@ -77,24 +107,31 @@ function mix(a: string, b: string, t: number) {
 
 export function avatarSvg(id: unknown): string {
   const { g, a, v } = parseAvatarId(id);
-  if (g === "other") return beingSvg(a, v);
+  if (g === "other") {
+    const row = AGES.findIndex(x => x[0] === a);
+    return emojiSvg(BEINGS[row * VARIANTS + v], BEING_BG[row]);
+  }
+  if (v >= VARIANTS) return emojiSvg(PEOPLE[g][a][v - VARIANTS], ["#ffffff", BG[v - VARIANTS]]);
   const look = LOOKS[g][v];
   const child = a === "child", teen = a === "teen", young = child || teen, senior = a === "senior", middle = a === "middle";
   const acc = new Set(look.acc ?? []);
   if (young) acc.delete("beard");
-  if (senior && (v === 0 || v === 2)) acc.add("glasses"); // reading glasses
-  let hairStyle: Hair = senior ? SENIOR_HAIR[look.hair] ?? look.hair : look.hair;
-  if (senior && g === "male" && v === 0) hairStyle = "bald";
-  const cloth: Cloth = young && look.cloth === "suit" ? "tee" : look.cloth;
-  if (young) acc.delete("tie");
+  if (child) { acc.delete("glasses"); acc.delete("earrings"); }
+  if (senior && v % 2 === 0) acc.add("glasses"); // reading glasses
+  if (senior || middle) { acc.delete("pin"); acc.delete("headband"); acc.delete("freckles"); }
+  if (g === "male" && senior && (v === 1 || v === 5)) acc.add("beard");
+  if (g === "female" && (middle || senior)) acc.add("earrings");
+  const style = STYLES[g][a];
+  const hairStyle = style?.hair[v] ?? look.hair, cloth = style?.cloth[v] ?? look.cloth;
+  if (g === "male" && middle && cloth === "suit") acc.add("tie");
 
-  const rx = child ? 13.5 : teen ? 12.6 : 12.2, ry = child ? 13.5 : teen ? 13.6 : 13.8;
-  const cx = 32, cy = child ? 29 : 27;
+  // child: big round low-set head; teen: slim; middle: broad jaw; senior: long, thin and slightly stooped
+  const [rx, ry, cy, sw, jaw, chin] = { child: [16.5, 14.8, 31, 14, 0.7, 0.62], teen: [12, 13.2, 28, 18, 0.5, 0.42], young: [12.2, 13.8, 27, 23, 0.55, 0.45], middle: [13.4, 14, 27, 26, 0.85, 0.66], senior: [12.2, 14.6, 30, 21, 0.62, 0.4] }[a];
+  const cx = 32;
   const [skin, shade] = SKIN[look.skin];
-  const hair = senior ? GRAY[v % 3] : middle ? mix(HAIR[look.hc], "#9a9a9a", 0.3) : HAIR[look.hc];
+  const hair = senior ? GRAY[v % 3] : middle ? mix(HAIR[look.hc], "#9a9a9a", 0.25) : HAIR[look.hc];
   const hairDark = mix(hair, "#000000", 0.25);
-  const brow = senior ? "#9a9a9a" : look.hc === 3 || look.hc === 5 ? "#a87b3c" : hairDark;
-  const sw = child ? 17 : teen ? 20 : 23; // shoulder half-width
+  const brow = senior ? mix(hair, "#8a8a8a", 0.35) : look.hc === 3 || look.hc === 5 ? "#a87b3c" : hairDark;
   const neckY = cy + ry - 3, sy = cy + ry + 3; // neck top, shoulder top
   const L = f(cx - rx - 0.8), R = f(cx + rx + 0.8), top = f(cy - ry * 1.5);
   const back: string[] = [], front: string[] = [];
@@ -115,7 +152,25 @@ export function avatarSvg(id: unknown): string {
     case "part":
       path(front, `M${L} ${cy}C${L} ${top} ${R} ${top} ${R} ${cy}L${f(cx + rx - 1.2)} ${f(cy - ry * 0.35)}Q${f(cx + rx * 0.45)} ${f(cy - ry * 0.9)} ${f(cx - rx * 0.25)} ${f(cy - ry * 0.5)}Q${f(cx - rx * 0.75)} ${f(cy - ry * 0.45)} ${f(cx - rx + 1)} ${f(cy - ry * 0.1)}Z`, hair);
       break;
-    case "crop": cropCap(); break;
+    case "crop":
+      cropCap();
+      if (child) front.push(`<path d="M${cx} ${f(cy - ry * 1.05)}q-1 -5 3.5 -6M${cx} ${f(cy - ry * 1.05)}q0 -3 -4 -4" stroke="${hair}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`); // cowlick
+      break;
+    case "bowl":
+      path(front, `M${f(L - 1)} ${cy + 1}C${f(L - 1.5)} ${top} ${f(R + 1.5)} ${top} ${f(R + 1)} ${cy + 1}L${f(cx + rx - 1)} ${f(cy - ry * 0.28)}Q${cx} ${f(cy - ry * 0.42)} ${f(cx - rx + 1)} ${f(cy - ry * 0.28)}Z`, hair);
+      break;
+    case "pigtails":
+      for (const s of [-1, 1]) {
+        const x = cx + s * (rx + 4.5), y = cy - ry * 0.35;
+        if (look.hair === "curlyLong") circle(back, x + s, y - 1, 7, hair);
+        else path(back, `M${f(x - s * 4)} ${f(y - 3)}Q${f(x + s * 7)} ${f(y - 3)} ${f(x + s * 4)} ${f(y + 15)}Q${f(x - s * 2)} ${f(y + 11)} ${f(x - s * 4)} ${f(y + 3)}Z`, hair);
+        circle(front, x - s * 3.6, y - 1, 2.2, look.extra ?? "#f07a8c");
+      }
+      swept();
+      break;
+    case "receding": // high M-shaped hairline
+      path(front, `M${L} ${cy + 1}C${f(L - 0.3)} ${f(top + 1)} ${f(R + 0.3)} ${f(top + 1)} ${R} ${cy + 1}L${f(cx + rx - 1.4)} ${f(cy - ry * 0.3)}Q${f(cx + rx * 0.75)} ${f(cy - ry * 0.98)} ${f(cx + rx * 0.4)} ${f(cy - ry * 0.88)}L${cx} ${f(cy - ry * 0.66)}L${f(cx - rx * 0.4)} ${f(cy - ry * 0.88)}Q${f(cx - rx * 0.75)} ${f(cy - ry * 0.98)} ${f(cx - rx + 1.4)} ${f(cy - ry * 0.3)}Z`, hair);
+      break;
     case "spiky": {
       const pts: string[] = [];
       for (let i = 0; i <= 10; i++) {
@@ -198,6 +253,22 @@ export function avatarSvg(id: unknown): string {
       p.push(`<path d="M${cx - 5.5} ${f(sy - 0.6)}L${cx - 1} ${f(sy + 12)}M${cx + 5.5} ${f(sy - 0.6)}L${cx + 1} ${f(sy + 12)}" stroke="${mix(c, "#ffffff", 0.25)}" stroke-width="1.4"/>`);
       if (acc.has("tie")) path(p, `M${cx - 1.6} ${f(sy + 1)}H${cx + 1.6}L${cx + 2.2} ${f(sy + 9)}L${cx} ${f(sy + 11.5)}L${cx - 2.2} ${f(sy + 9)}Z`, look.extra ?? "#c0392b");
       break;
+    case "overalls":
+      path(p, body, "#fff4d8");
+      p.push(`<path d="M${cx - 8} ${f(sy)}V66M${cx + 8} ${f(sy)}V66" stroke="${c}" stroke-width="4"/><rect x="${cx - 9}" y="${f(sy + 7)}" width="18" height="20" rx="2" fill="${c}"/>`);
+      for (const s of [-1, 1]) circle(p, cx + s * 7.5, sy + 9, 1.3, "#ffd75e");
+      break;
+    case "uniform": // school blazer
+      path(p, body, "#2f3e63");
+      path(p, `M${cx - 6} ${f(sy - 0.8)}L${cx} ${f(sy + 13)}L${cx + 6} ${f(sy - 0.8)}Z`, "#ffffff");
+      if (g === "female") path(p, `M${cx} ${f(sy + 4)}l-5 -2.6v5.4zl5 -2.6v5.4z`, c);
+      else path(p, `M${cx - 1.6} ${f(sy + 2)}H${cx + 1.6}L${cx + 2} ${f(sy + 9)}L${cx} ${f(sy + 11.5)}L${cx - 2} ${f(sy + 9)}Z`, c);
+      p.push(`<rect x="${cx + 8}" y="${f(sy + 7)}" width="4" height="4.6" rx="1" fill="#f2c14e"/>`);
+      break;
+    case "cardigan":
+      path(p, `M${cx - 6} ${f(sy - 0.6)}L${cx} ${f(sy + 14)}L${cx + 6} ${f(sy - 0.6)}Z`, "#f3ead9");
+      p.push(`<path d="M${cx - 6.4} ${f(sy - 0.6)}L${cx} ${f(sy + 13)}L${cx + 6.4} ${f(sy - 0.6)}M${cx} ${f(sy + 13)}V66" stroke="${cDark}" stroke-width="2" fill="none"/>`);
+      break;
     case "dress":
       path(p, `M${cx - 6} ${f(sy - 0.5)}Q${cx} ${f(sy + 6)} ${cx + 6} ${f(sy - 0.5)}Z`, skin);
       for (let i = -2; i <= 2; i++) circle(p, cx + i * 2, sy + 3.4 - Math.abs(i) * 0.9, 0.8, "#fff7e0");
@@ -207,29 +278,46 @@ export function avatarSvg(id: unknown): string {
   // ears + face
   circle(p, cx - rx + 0.3, cy + 2, 2.6, shade);
   circle(p, cx + rx - 0.3, cy + 2, 2.6, shade);
-  p.push(`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${skin}"/>`, ...front);
+  p.push(`<path d="M${f(cx - rx)} ${cy}C${f(cx - rx)} ${f(cy - ry * 1.33)} ${f(cx + rx)} ${f(cy - ry * 1.33)} ${f(cx + rx)} ${cy}C${f(cx + rx)} ${f(cy + ry * jaw)} ${f(cx + rx * chin)} ${f(cy + ry)} ${cx} ${f(cy + ry)}C${f(cx - rx * chin)} ${f(cy + ry)} ${f(cx - rx)} ${f(cy + ry * jaw)} ${f(cx - rx)} ${cy}Z" fill="${skin}"/>`, ...front);
   if (acc.has("headband")) p.push(`<path d="M${f(cx - rx + 0.2)} ${f(cy - ry * 0.35)}Q${cx} ${f(cy - ry * 1.25)} ${f(cx + rx - 0.2)} ${f(cy - ry * 0.35)}" stroke="${look.extra ?? "#e84a5f"}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`);
   if (acc.has("pin") && hairStyle !== "ponytail") circle(p, cx + rx * 0.7, cy - ry * 0.7, 2.4, look.extra ?? "#f07a8c");
 
-  const ey = f(cy + 1.5), ex = f(rx * 0.42), my = f(cy + ry * 0.52);
-  p.push(`<path d="M${f(cx - ex - 2.2)} ${f(ey - 4.2)}q2.2 -1.3 4.4 0M${f(cx + ex - 2.2)} ${f(ey - 4.2)}q2.2 -1.3 4.4 0" stroke="${brow}" stroke-width="1.3" fill="none" stroke-linecap="round"/>`);
-  const erx = child ? 1.6 : 1.3, ery = child ? 2 : 1.7;
-  for (const s of [-1, 1]) p.push(`<ellipse cx="${f(cx + s * ex)}" cy="${ey}" rx="${erx}" ry="${ery}" fill="#2a2421"/><circle cx="${f(cx + s * ex + 0.5)}" cy="${f(ey - 0.6)}" r=".45" fill="#fff"/>`);
+  if (middle && g === "male") for (const s of [-1, 1]) path(p, `M${f(cx + s * (rx + 0.8))} ${cy + 1}V${f(cy - 5)}L${f(cx + s * (rx - 1.6))} ${f(cy - 4)}V${cy}Z`, "#c9c9c9"); // greying temples
+
+  const ey = f(cy + (child ? 3 : 1.5)), ex = f(rx * 0.42), my = f(cy + ry * 0.52);
+  const by = f(ey - (child ? 5.6 : 4.2)), bw = child ? 0.9 : senior ? 2.2 : middle && g === "male" ? 1.8 : 1.3;
+  p.push(`<path d="M${f(cx - ex - 2.2)} ${by}q2.2 -1.3 4.4 0M${f(cx + ex - 2.2)} ${by}q2.2 -1.3 4.4 0" stroke="${brow}" stroke-width="${bw}" fill="none" stroke-linecap="round"/>`);
+  const erx = child ? 2.3 : teen ? 1.6 : 1.3, ery = child ? 2.9 : teen ? 2 : 1.7;
+  for (const s of [-1, 1]) {
+    const x = f(cx + s * ex);
+    if (senior && v % 3 !== 0) p.push(`<path d="M${f(x - 2.2)} ${f(ey + 0.6)}q2.2 -2.6 4.4 0" stroke="#2a2421" stroke-width="1.4" fill="none" stroke-linecap="round"/>`); // smiling eyes
+    else p.push(`<ellipse cx="${x}" cy="${ey}" rx="${erx}" ry="${ery}" fill="#2a2421"/><circle cx="${f(x + 0.6)}" cy="${f(ey - ery * 0.4)}" r="${child ? 0.9 : 0.45}" fill="#fff"/>`);
+  }
   p.push(`<path d="M${cx} ${f(ey + 2.6)}q1.1 2 -.7 2.6" stroke="${shade}" stroke-width="1.1" fill="none" stroke-linecap="round"/>`);
-  if (young || g === "female") for (const s of [-1, 1]) p.push(`<ellipse cx="${f(cx + s * rx * 0.62)}" cy="${f(ey + 4)}" rx="2.2" ry="1.4" fill="#f28b82" opacity=".35"/>`);
+  if (young || g === "female") for (const s of [-1, 1]) p.push(`<ellipse cx="${f(cx + s * rx * 0.62)}" cy="${f(ey + 4)}" rx="${child ? 3 : 2.2}" ry="${child ? 2 : 1.4}" fill="#f28b82" opacity="${child ? 0.6 : 0.35}"/>`);
+  if (teen && v % 3 === 0) for (const [dx, dy] of [[-5.8, 5], [-4.2, 6.4], [6, 5.6]]) circle(p, cx + dx, ey + dy, 0.6, "#d9604f", ` opacity=".75"`); // acne
+  if (teen && v === 4) p.push(`<rect x="${f(cx + 4)}" y="${f(ey + 3.6)}" width="5.4" height="2.2" rx="1" fill="#f7dfb8" stroke="#d9a878" stroke-width=".4" transform="rotate(-18 ${cx + 6.7} ${f(ey + 4.7)})"/>`); // plaster
   if (acc.has("freckles")) for (const s of [-1, 1]) for (const [dx, dy] of [[0, 0], [1.6, 0.8], [-1.4, 1]]) circle(p, cx + s * (rx * 0.55 + dx), ey + 3.4 + dy, 0.45, shade);
 
   // beard (before the mouth so the mouth stays visible)
-  if (acc.has("beard") || (g === "male" && middle && v === 5))
+  if (acc.has("beard") || (g === "male" && middle && v === 2))
     path(p, `M${f(cx - rx + 0.8)} ${f(cy + 1)}Q${f(cx - rx + 1)} ${f(cy + ry + 1.5)} ${cx} ${f(cy + ry + 2)}Q${f(cx + rx - 1)} ${f(cy + ry + 1.5)} ${f(cx + rx - 0.8)} ${f(cy + 1)}Q${f(cx + rx * 0.5)} ${f(my - 1)} ${cx} ${f(my - 2.5)}Q${f(cx - rx * 0.5)} ${f(my - 1)} ${f(cx - rx + 0.8)} ${f(cy + 1)}Z`, hair);
-  const smile = v % 3 === 2;
-  if (smile) path(p, `M${cx - 3.4} ${my}Q${cx} ${f(my + 4.2)} ${cx + 3.4} ${my}Z`, "#8a3b33");
-  else p.push(`<path d="M${cx - 3.2} ${my}Q${cx} ${f(my + 2.6)} ${cx + 3.2} ${my}" stroke="#8a3b33" stroke-width="1.3" fill="none" stroke-linecap="round"/>`);
+  const smile = v % 3 === 2 || child, lip = g === "female" && middle ? "#c0394b" : "#8a3b33";
+  if (smile) path(p, `M${cx - 3.4} ${my}Q${cx} ${f(my + (child ? 6.5 : 4.2))} ${cx + 3.4} ${my}Z`, lip);
+  if (child) p.push(`<rect x="${v % 2 ? cx - 1.9 : cx + 0.2}" y="${my}" width="1.7" height="1.6" fill="#fff"/>`); // one front tooth
+  if (!smile) p.push(`<path d="M${cx - 3.2} ${my}Q${cx} ${f(my + 2.6)} ${cx + 3.2} ${my}" stroke="${lip}" stroke-width="1.3" fill="none" stroke-linecap="round"/>`);
   if (g === "male" && (middle || senior) && (v === 0 || v === 3))
     p.push(`<path d="M${cx - 4.5} ${f(my - 1.2)}Q${cx} ${f(my - 3.6)} ${cx + 4.5} ${f(my - 1.2)}" stroke="${hair}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`);
-  if (middle || senior)
-    p.push(`<path d="M${f(cx - ex - 3)} ${f(my - 3)}q-.6 1.8 .6 3M${f(cx + ex + 3)} ${f(my - 3)}q.6 1.8 -.6 3" stroke="${shade}" stroke-width=".8" fill="none" stroke-linecap="round" opacity=".7"/>`);
-  if (senior) p.push(`<path d="M${cx - 4} ${f(cy - ry * 0.55)}h8" stroke="${shade}" stroke-width=".9" stroke-linecap="round"/>`);
+  // wrinkles: middle gets smile lines and tired eyes; senior adds forehead lines and crow's feet
+  const line = (d: string, w: number, o: number) => p.push(`<path d="${d}" stroke="${mix(shade, "#5a3020", 0.25)}" stroke-width="${w}" fill="none" stroke-linecap="round" opacity="${o}"/>`);
+  if (middle || senior) {
+    line(`M${f(cx - ex - 1.2)} ${f(my - 3.4)}q-2 1.8 -1.2 4.4M${f(cx + ex + 1.2)} ${f(my - 3.4)}q2 1.8 1.2 4.4`, senior ? 1.1 : 0.9, 0.8);
+    line(`M${f(cx - ex - 1.8)} ${f(ey + 3)}q1.8 1 3.6 0M${f(cx + ex - 1.8)} ${f(ey + 3)}q1.8 1 3.6 0`, 0.7, senior ? 0.8 : 0.6);
+  }
+  if (senior) {
+    if (hairStyle !== "bob") line(`M${cx - 5} ${f(cy - ry * 0.52)}q5 -1.2 10 0M${cx - 3.6} ${f(cy - ry * 0.66)}q3.6 -1 7.2 0`, 0.8, 0.8);
+    for (const s of [-1, 1]) line(`M${f(cx + s * (ex + 3.6))} ${f(ey - 0.6)}l${s * 2} -1.2M${f(cx + s * (ex + 3.6))} ${f(ey + 0.6)}l${s * 2} .8`, 0.7, 0.8);
+  }
   if (acc.has("glasses")) {
     const round = v % 2 === 0;
     p.push(`<g stroke="#3f3f3f" stroke-width="1.1" fill="#ffffff" fill-opacity=".15">${[-1, 1].map(s => round

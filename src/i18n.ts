@@ -54,7 +54,7 @@ const EN = {
   "완료일이 독서 시작일보다 빠릅니다.": "The finish date is before the start date.",
   "인물 편집: {0}": "Edit character: {0}", "이름": "Name", "아바타": "Avatar", "별칭 (쉼표로 구분)": "Aliases (comma-separated)",
   "한 줄 소개": "One-line description", "첫 등장 페이지": "First appearance (page)", "아바타 {0}": "Avatar {0}",
-  "남": "Male", "여": "Female", "존재": "Being", "어린이": "Child", "청소년": "Teen", "청년": "Young adult", "중년": "Middle-aged", "노년": "Senior",
+  "남": "Male", "여": "Female", "존재": "Being", "어린이": "Child", "청소년": "Teen", "청년": "Young adult", "중년": "Middle-aged", "노년": "Senior", "그림": "Drawing", "이모지": "Emoji",
   "별점": "Rating", "별 {0}개": "{0} star(s)",
   "관계 설정": "Set relationship",
   "이미 ‘{0}{1}’ 관계가 있습니다. 저장하면 이 관계로 바뀝니다 (두 인물 사이 관계는 1개).": "They already have a relationship: “{0}{1}”. Saving replaces it (one relationship per pair).",

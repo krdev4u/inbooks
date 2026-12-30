@@ -122,12 +122,13 @@ export class CharacterModal extends Form {
   name: string; aliases: string; mbti: string; summary: string; firstPage: string; g: Gender; a: Age; v: number;
   private gallery!: HTMLElement;
   private ageRow!: HTMLElement;
+  private styleRow!: HTMLElement;
 
   constructor(app: App, private store: Store, private book: Book, private existing?: Character, lastAvatar = "", private picked: (avatar: string) => void = () => {}) {
     super(app, existing ? tr("인물 편집: {0}", existing.name) : tr("인물 추가"));
     // a new character starts in the group picked last time, on the next face so people don't all look alike
     const last = parseAvatarId(lastAvatar || avatarId("male", "young", VARIANTS - 1));
-    const av = existing ? parseAvatarId(existing.avatar) : { ...last, v: (last.v + 1) % VARIANTS };
+    const av = existing ? parseAvatarId(existing.avatar) : { ...last, v: (last.v >= VARIANTS ? VARIANTS : 0) + (last.v + 1) % VARIANTS };
     this.name = existing?.name ?? "";
     this.aliases = existing?.aliases.join(", ") ?? "";
     this.mbti = existing?.mbti ?? "";
@@ -150,6 +151,7 @@ export class CharacterModal extends Form {
     };
     toggles(GENDERS, () => this.g, k => (this.g = k));
     this.ageRow = toggles(AGES, () => this.a, k => (this.a = k));
+    this.styleRow = toggles([["drawn", "그림"], ["emoji", "이모지"]] as const, () => (this.v < VARIANTS ? "drawn" : "emoji"), k => (this.v = (this.v % VARIANTS) + (k === "emoji" ? VARIANTS : 0)));
     this.gallery = el.createDiv("inbooks-gallery");
     this.drawGallery();
     this.text(el, tr("별칭 (쉼표로 구분)"), this.aliases, v => (this.aliases = v));
@@ -163,10 +165,12 @@ export class CharacterModal extends Form {
     // 존재 has no age: all 30 emoji are shown at once (the age row is hidden)
     const being = this.g === "other";
     this.ageRow.toggle(!being);
+    this.styleRow.toggle(!being);
+    const base = this.v < VARIANTS ? 0 : VARIANTS; // drawn or emoji; kept while 존재 is shown
     this.gallery.toggleClass("is-beings", being);
     const picks = being
-      ? BEINGS.map((e, i) => ({ a: AGES[Math.floor(i / VARIANTS)][0], v: i % VARIANTS, label: e }))
-      : Array.from({ length: VARIANTS }, (_, v) => ({ a: this.a, v, label: tr("아바타 {0}", v + 1) }));
+      ? BEINGS.map((e, i) => ({ a: AGES[Math.floor(i / VARIANTS)][0], v: base + i % VARIANTS, label: e }))
+      : Array.from({ length: VARIANTS }, (_, v) => ({ a: this.a, v: base + v, label: tr("아바타 {0}", v + 1) }));
     for (const p of picks) {
       const b = this.gallery.createEl("button", { cls: "inbooks-avatar-pick", attr: { "aria-label": p.label } });
       b.createEl("img", { attr: { src: avatarUri(avatarId(this.g, p.a, p.v)), alt: "" } });
